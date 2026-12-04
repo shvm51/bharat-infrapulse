@@ -5,6 +5,14 @@
 
 Pimpri Chinchwad University, Department of Computer Science & Engineering — Group 10: Nikhil Choudhary, Meet Patil, Krishna Nagpure, Shivam Aghera. Guide: Prof. Ganesh R. Arbad. A.Y. 2026–27, Semester V.
 
+## Live
+
+- **App (Vercel, production): https://bharat-infrapulse.vercel.app**
+- **Source (GitHub): https://github.com/shvm51/bharat-infrapulse**
+- Local: http://localhost:5173 (`npm start`)
+
+Vercel serves `public/` as a static site plus the `api/analyse` serverless function (returns 501 without a Gemini key, so the live site runs in the labelled local interpretation mode). To enable Gemini on Vercel, set `GEMINI_API_KEY` in the Vercel project settings and redeploy. Redeploy after a push: `npx vercel deploy --prod --yes` from this folder (project already linked; first deploy needed `vercel.json` with `"framework": null, "outputDirectory": "public"` — without it Vercel treated the repo as a Node server and failed looking for an entrypoint).
+
 ## Run it (exact steps)
 
 ```bash
