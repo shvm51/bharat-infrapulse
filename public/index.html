@@ -28,6 +28,9 @@
 <p class="muted">Priority formula (prototype assumptions): Priority = 0.30×Citizen Demand + 0.20×Population Affected + 0.15×Infrastructure Gap + 0.15×Vulnerability + 0.10×Economic Impact + 0.10×Urgency, inputs normalised 0–100. See “Why is this a priority?” for the full arithmetic.</p>
 <button onclick="document.getElementById('aboutDlg').close()">Close</button></dialog>
 <dialog id="evDlg"><div id="evBody"></div><p><button onclick="document.getElementById('evDlg').close()">Close</button></p></dialog>
+<dialog id="resetDlg"><h2>Reset demo data?</h2>
+<p>This clears all reports, decisions and scenarios added in this browser and restores the original seed: 70 reports, 54 distinct incidents.</p>
+<p><button class="amber" onclick="confirmReset()">Reset demo data</button> <button class="ghost" onclick="document.getElementById('resetDlg').close()">Cancel</button></p></dialog>
 <dialog id="dataDlg"><h2>About the data</h2>
 <p><b>Demo dataset — illustrative, not real citizen data.</b> All figures are calculated from the reproducible synthetic seed in <code>public/seed.mjs</code>: 70 citizen reports, 54 distinct incidents, 8 demand clusters, 6 pilot talukas, 10 candidate investments, Dec 2025 – Nov 2026.</p>
 <p><b>Service units (demand and capacity share one basis per sector):</b> Healthcare — visits/month; Water — households with adequate daily supply; Transport — bus trips/day; Education — school seats.</p>

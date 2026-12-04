@@ -21,7 +21,12 @@ const VOCAB = [
  {re:/bus|road|train|transport|बस|रस्ता|सड़क|परिवहन/i, sector:'Transport', tag:'bus-frequency', en:'Bus frequency / transport access'},
  {re:/school|college|teacher|शाळा|स्कूल|विद्यालय|शिक्षा/i, sector:'Education', tag:'school-seats', en:'School seats / education access'},
 ];
-function detectLang(t){ if(/[\u0900-\u097F]/.test(t)) return /गाँव|मेरे|शाम|पानी|अस्पताल|बस|स्कूल/.test(t)&&/आमच्या|गावातून|खूप|शाळेत|पाणी/.test(t)?'Marathi':'Hindi'; return 'English'; }
+function detectLang(t){
+  if(!/[\u0900-\u097F]/.test(t)) return 'English';
+  // Marathi-specific words first (पाणी with ण vs Hindi पानी with न; आमच्या, खूप, जाण्यासाठी…)
+  if(/आमच्या|गावातून|खूप|जाण्यासाठी|लागतो|शाळेत|पाणी|दिवसांतून|फक्त|दोन वेळा|मुलांना|जावे|येते/.test(t)) return 'Marathi';
+  return 'Hindi';
+}
 function localInterpret(text){
   const v = VOCAB.find(v=>v.re.test(text)) || VOCAB[0];
   const lang = detectLang(text);
@@ -413,5 +418,6 @@ function render(){
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{ ui.view=b.dataset.view; render(); });
 $('#aboutBtn').onclick=()=>$('#aboutDlg').showModal();
 $('#aboutDataBtn').onclick=()=>{ const d=document.querySelector('.demotools'); if(d) d.open=false; $('#dataDlg').showModal(); };
-$('#resetBtn').onclick=()=>{ if(confirm('Reset demo data? This clears all reports, decisions and scenarios added in this browser and restores the original seed (70 reports, 54 distinct incidents).')){ localStorage.removeItem(KEY); location.reload(); } };
+$('#resetBtn').onclick=()=>{ const d=document.querySelector('.demotools'); if(d) d.open=false; $('#resetDlg').showModal(); };
+window.confirmReset=()=>{ localStorage.removeItem(KEY); location.reload(); };
 render();

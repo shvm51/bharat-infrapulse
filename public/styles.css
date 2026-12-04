@@ -40,6 +40,8 @@ header .brand h1{font-size:28px}
 .demotools summary:hover{background:rgba(255,255,255,.12)}
 .demomenu{position:absolute;right:0;top:calc(100% + 8px);background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-lg);padding:10px;display:grid;gap:8px;z-index:50;min-width:210px}
 .demomenu button{width:100%;text-align:left}
+header .demomenu button.ghost{color:var(--navy);border-color:var(--navy)}
+header .demomenu button.ghost:hover{background:var(--paper2)}
 .logo{width:46px;height:46px;flex:none;border-radius:50%;position:relative;
   background:radial-gradient(circle at 35% 30%,#1fb3b1,#0e7c7b 55%,#0a5e5d);
   box-shadow:0 0 0 3px rgba(255,255,255,.18),0 0 0 7px rgba(14,124,123,.18)}
