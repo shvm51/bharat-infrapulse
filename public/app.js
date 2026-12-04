@@ -273,7 +273,7 @@ window.confirmReport = ()=>{
   state.added.push(rec); save();
   const after = stats().find(s=>s.cluster.id===cluster.id);
   ui.lastReceipt = { rec, cluster, before:{raw:before.rawReports, distinct:before.distinct, score:before.score}, after:{raw:after.rawReports, distinct:after.distinct, score:after.score} };
-  ui.lastAnalysis=null; ui.draftText=''; render();
+  ui.lastAnalysis=null; ui.draftText=''; ui.draftArea=''; render(); // area must be chosen afresh for the next report — never inherited from the previous one
 };
 function receiptPanel(r){
   return `<div class="panel tealbox" style="margin-top:14px"><h3>${esc(t('receiptTitle'))} — ${r.rec.id}</h3>
