@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bharat InfraPulse — Citizen Demand &amp; Infrastructure Investment Intelligence</title>
+<link rel="stylesheet" href="styles.css">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=DM+Sans:wght@400;500;700&family=Noto+Sans+Devanagari:wght@400;700&display=swap" rel="stylesheet">
+</head><body>
+<header><div class="brand"><h1>Bharat InfraPulse</h1><p>Citizen Demand &amp; Infrastructure Investment Intelligence · From citizen voice to national action.</p></div>
+<span class="badge">Pune district · Demo dataset</span><span class="badge local" id="modeBadge">Local interpretation mode</span>
+<div class="spacer"></div>
+<button class="ghost" style="color:#fff;border-color:#fff" id="aboutBtn">About</button>
+<button class="ghost" style="color:#fff;border-color:#fff" id="resetBtn">Reset demo data</button></header>
+<nav class="tabs" id="tabs">
+<button data-view="overview" class="active">District Overview</button>
+<button data-view="report">Citizen Report</button>
+<button data-view="lab">Investment Lab</button>
+<button data-view="review">Review Log</button>
+</nav>
+<main id="app"></main>
+<dialog id="aboutDlg"><h2>About Bharat InfraPulse</h2>
+<p><b>Simulated planning decision.</b> All figures are illustrative, from a reproducible synthetic demo dataset for Pune district (70 citizen reports, 54 distinct incidents, Dec 2025 – Nov 2026). No real citizen data. Citizen contact details and exact home locations are never shown in the planner view.</p>
+<p>Pimpri Chinchwad University, Department of Computer Science &amp; Engineering<br>Group 10 — Nikhil Choudhary, Meet Patil, Krishna Nagpure and Shivam Aghera<br>Guide — Prof. Ganesh R. Arbad | Academic Year 2026–27 | Semester V</p>
+<p class="muted">Priority formula (prototype assumptions): Priority = 0.30×Citizen Demand + 0.20×Population Affected + 0.15×Infrastructure Gap + 0.15×Vulnerability + 0.10×Economic Impact + 0.10×Urgency, inputs normalised 0–100. See “Why is this a priority?” for the full arithmetic.</p>
+<button onclick="document.getElementById('aboutDlg').close()">Close</button></dialog>
+<dialog id="evDlg"><div id="evBody"></div><p><button onclick="document.getElementById('evDlg').close()">Close</button></p></dialog>
+<script type="module" src="app.js"></script>
+</body></html>

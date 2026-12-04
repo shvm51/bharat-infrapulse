@@ -1,0 +1,1 @@
+{"description":"Bharat InfraPulse — Citizen Demand & Infrastructure Investment Intelligence (Pune district demo)","license":"MIT","name":"bharat-infrapulse","scripts":{"start":"node server.js","test":"node tests/acceptance.mjs"},"type":"module","version":"1.0.0"}
