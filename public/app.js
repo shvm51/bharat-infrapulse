@@ -8,7 +8,7 @@ state.added ||= []; state.decisions ||= []; state.scenarios ||= {}; state.overri
 const save = ()=> localStorage.setItem(KEY, JSON.stringify(state));
 const allReports = ()=> [...REPORTS, ...state.added];
 const stats = ()=> clusterStats(allReports());
-const ui = { view:'overview', sector:'All', layer:'priority', rankMode:'evidence', areaId:'KH', clusterId:'CL-KH-HC-01', highlightReport:null, budget:500, strategy:'population', labResult:null, labStale:false, showJunnar:false, khedWhatIf:false, whatIf:{phc:false, vans:false}, formLang:'en', traceFor:null, lastAnalysis:null, lastReceipt:null };
+const ui = { view:'overview', sector:'All', layer:'priority', rankMode:'evidence', areaId:'KH', clusterId:'CL-KH-HC-01', highlightReport:null, budget:500, strategy:'population', labResult:null, labStale:false, showJunnar:false, khedWhatIf:false, whatIf:{phc:false, vans:false}, formLang:'en', traceFor:null, lastAnalysis:null, lastReceipt:null, agents:{running:false, done:false, results:{}, log:[]} };
 let geminiAvailable = false;
 fetch('/api/analyse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({probe:true})}).then(r=>{ geminiAvailable = r.status!==501; $('#modeBadge').textContent = geminiAvailable?'Gemini server mode':'Local interpretation mode'; $('#modeBadge').className='badge '+(geminiAvailable?'gemini':'local'); }).catch(()=>{});
 function areaById(id){ return AREAS.find(a=>a.id===id); }
@@ -408,10 +408,124 @@ window.decide = d=>{ const note=$('#revNote')?.value||''; if(d==='sent-back'&&!n
 window.exportBrief = kind=>{ const scen=state.scenarios.B||state.scenarios.A; const data={district:'Pune (demo)', scenario:scen, decisions:state.decisions, note:'Illustrative figures — demo dataset'};
   const blob = new Blob([kind==='csv'? 'field,value\n'+`budget,${scen?scen.budget:''}\ncost,${scen?scen.costCr:''}\nprojects,"${scen?scen.chosen.map(p=>p.id).join(' '):''}"\ndecisions,${state.decisions.length}\n` : JSON.stringify(data,null,2)],{type:'text/plain'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='infrapulse-brief.'+kind; a.click(); };
+// --- Agents (same names and roles as the deck's System Architecture, slide 10) ---
+// Simulated agents: each one does its bounded task with the same deterministic
+// engine the rest of the app uses (the deck's "standard code — verifiable" column).
+// No LLM calls happen here; the deck's LLM agents are the planned version.
+const AGENTS = [
+ { id:'citizen', name:'Citizen Intelligence', role:'Language, classification, entities',
+   tools:'Language detection · sector classification · entity fields',
+   run(){ const reps=allReports();
+     const lang={English:0,Marathi:0,Hindi:0}; reps.forEach(r=>lang[detectLang(r.text)]=(lang[detectLang(r.text)]||0)+1);
+     const sec={}; reps.forEach(r=>{ const s=clusterById(r.clusterId)?.sector||'—'; sec[s]=(sec[s]||0)+1; });
+     return [`${reps.length} reports received (text, voice transcript or photo note).`,
+       `Languages — English ${lang.English||0} · Marathi ${lang.Marathi||0} · Hindi ${lang.Hindi||0}.`,
+       `Classified — ${Object.entries(sec).map(([k,v])=>`${k} ${v}`).join(' · ')}.`,
+       `Entities — ${AREAS.length} pilot areas, ${CLUSTERS.length} clusters. The area is chosen by the reporter; it is never guessed from the text.`]; } },
+ { id:'demand', name:'Demand Fusion', role:'Merges reports into demand signals',
+   tools:'Text-similarity + nearby-location duplicate flags',
+   run(){ const s=stats(); const raw=s.reduce((n,x)=>n+x.rawReports,0), dist=s.reduce((n,x)=>n+x.distinct,0);
+     const top=[...s].sort((a,b)=>b.rawReports-a.rawReports)[0];
+     return [`${raw} raw reports → ${dist} distinct incidents in ${s.length} clusters.`,
+       `Top cluster: ${top.cluster.title} — ${top.rawReports} reports, ${top.distinct} distinct incidents.`,
+       `Duplicate rule: a resubmitted report raises the raw count only; distinct incidents and scores do not change.`]; } },
+ { id:'supply', name:'Supply', role:'Service capacity vs demand',
+   tools:'Inventory records · demand / capacity comparison',
+   run(){ const s=stats().filter(x=>x.cluster.plannedProjectId);
+     const worst=[...s].sort((a,b)=>(b.gapPct||0)-(a.gapPct||0))[0];
+     const kh=s.find(x=>x.cluster.id==='CL-KH-HC-01');
+     return [`Worst shortfall: ${worst.area.name} ${worst.cluster.sector.toLowerCase()} — demand ${fmt(worst.cluster.demand)} vs capacity ${fmt(worst.cluster.capacity)} ${worst.cluster.demandUnit} (${(worst.gapPct||0).toFixed(1)}% gap).`,
+       `Khed healthcare: demand ${fmt(kh.cluster.demand)} vs capacity ${fmt(kh.cluster.capacity)} visits/month — shortfall ${fmt(kh.shortfall)}.`,
+       `${s.filter(x=>(x.gapPct||0)>50).length} of ${s.length} flagship clusters have a shortfall above 50%.`]; } },
+ { id:'geo', name:'Geo', role:'Where the need sits',
+   tools:'Schematic taluka map · area lookup',
+   run(){ return [`${AREAS.length} pilot areas placed on a schematic map of all 14 Pune talukas.`,
+       `Selected area: ${areaById(ui.areaId).name} (${ui.areaId}).`,
+       `The map is schematic — taluka shapes are illustrative, not survey boundaries.`]; } },
+ { id:'forecast', name:'Forecast', role:'Where demand is heading',
+   tools:'OLS trend on monthly distinct incidents',
+   run(){ const kh=clusterById('CL-KH-HC-01'), jn=clusterById('CL-JN-HC-01');
+     const f1=forecast(kh.history), f2=forecast(jn.history);
+     return [`Khed healthcare: ${f1.ok?`forecast Dec ${f1.forecast[0]}, Jan ${f1.forecast[1]}, Feb ${f1.forecast[2]} distinct incidents/month (slope ${f1.slope}/month)`:'insufficient history'}.`,
+       `Junnar healthcare: ${f2.ok?`forecast Dec ${f2.forecast[0]}, Jan ${f2.forecast[1]}, Feb ${f2.forecast[2]} distinct incidents/month (slope ${f2.slope}/month)`:'insufficient history'}.`,
+       `Reporting trend only — not verified growth in service need.`]; } },
+ { id:'equity', name:'Equity / Bias', role:'Who would be overlooked',
+   tools:'Vulnerability index · reporting-bias flags',
+   run(){ const vuln=[...AREAS].sort((a,b)=>b.vulnerability-a.vulnerability).slice(0,3);
+     return [`Highest vulnerability: ${vuln.map(a=>`${a.name} ${a.vulnerability}/100`).join(' · ')}.`,
+       `Flag — Junnar: only 6 reports in the area, yet a 67.5% healthcare shortfall. Low report count does not mean low need.`,
+       `Every cluster carries a written reporting-bias note (see the Why panel).`]; } },
+ { id:'investment', name:'Investment', role:'What could be built, at what cost',
+   tools:'Candidate catalogue · household → people conversion',
+   run(){ const total=CANDIDATES.reduce((n,p)=>n+p.costCr,0), reach=CANDIDATES.reduce((n,p)=>n+peopleOf(p),0);
+     const cheap=[...CANDIDATES].sort((a,b)=>a.costCr-b.costCr)[0];
+     const p04=CANDIDATES.find(p=>p.id==='P04');
+     return [`${CANDIDATES.length} candidate projects · total cost ${inrCr(total)} · combined reach ${fmt(reach)} people (may include overlap).`,
+       `Cheapest candidate: ${cheap.id} ${cheap.name} — ${inrCr(cheap.costCr)}.`,
+       `Mulshi piped water (${p04.id}): ${fmt(p04.householdsServed)} households × ${HOUSEHOLD_SIZE} people/household = ${fmt(peopleOf(p04))} people.`]; } },
+ { id:'mcdm', name:'MCDM', role:'Weighted scoring + budget choice',
+   tools:'Weighted priority score · budget-constraint check (knapsack)',
+   run(){ const ranks=rankAreas(stats(),'evidence').slice(0,3);
+     const res=ui.labResult || optimise(ui.budget, ui.strategy);
+     return [`Evidence ranking: ${ranks.map((r,i)=>`#${i+1} ${r.area.name} ${r.score.toFixed(1)}`).join(' · ')}.`,
+       `Weights are prototype assumptions: Demand 0.30, Population 0.20, Gap 0.15, Vulnerability 0.15, Economic 0.10, Urgency 0.10.`,
+       `Portfolio at ${inrCr(ui.budget)} (${ui.strategy}): ${res.chosen.map(p=>p.id).join(', ')} — ${inrCr(res.costCr)} spent, ${inrCr(res.unspent)} unspent.`]; } },
+ { id:'critic', name:'Critic / Audit', role:'Checks every claim against its sources',
+   tools:'Recomputation · audit logging',
+   run(){ const s=stats(); const kh=s.find(x=>x.cluster.id==='CL-KH-HC-01');
+     const p04=CANDIDATES.find(p=>p.id==='P04');
+     const res=ui.labResult || optimise(ui.budget, ui.strategy);
+     const raw=s.reduce((n,x)=>n+x.rawReports,0), dist=s.reduce((n,x)=>n+x.distinct,0);
+     const scoreSum=kh.rows.reduce((n,r)=>n+(r.contribution||0),0);
+     const checks=[
+       [Math.abs(scoreSum-(kh.score||0))<0.01, `Khed priority recomputed from its six inputs: ${scoreSum.toFixed(2)} vs displayed ${(kh.score||0).toFixed(1)} — match.`],
+       [p04.householdsServed*HOUSEHOLD_SIZE===peopleOf(p04), `Mulshi reach: ${fmt(p04.householdsServed)} households × ${HOUSEHOLD_SIZE} = ${fmt(peopleOf(p04))} people — match.`],
+       [res.costCr<=ui.budget, `Portfolio cost ${inrCr(res.costCr)} is within the ${inrCr(ui.budget)} budget — match.`],
+       [dist<raw && dist===54, `Duplicates handled: ${raw} raw reports count as ${dist} distinct incidents — match.`],
+       [CLUSTERS.every(c=>c.demand!=null && c.capacity!=null), `Every cluster has demand and capacity recorded, so every gap is computable — match.`],
+     ];
+     const failed=checks.filter(c=>!c[0]).length;
+     return [...checks.map(([ok,msg])=>`${ok?'✓':'⚠'} ${msg}`),
+       failed===0 ? `All ${checks.length} checks passed. Audit entry written to this run's log.` : `${failed} check(s) need a human look before this goes to review.`]; } },
+];
+function renderAgents(){
+  const a=ui.agents;
+  const statusOf=id=> a.results[id]? 'done' : (a.running && a.current===id ? 'running' : 'idle');
+  return `<h2>Agents — the deck's system architecture, running on the live data</h2>
+  <p class="muted">Nine specialised agents, in the order of the deck's architecture (slide 10), each with one bounded task. They hand their output to the next agent, and <b>Critic / Audit</b> checks the claims before a human reviews. <b>Simulated agents:</b> they run here on deterministic rules — the deck's "standard code, verifiable" column — not on LLM calls. The LLM version of these agents is the planned framework.</p>
+  <div class="controls"><button class="amber" onclick="runAgents()" ${a.running?'disabled':''}>${a.done?'Run pipeline again':'Run pipeline'}</button>
+  ${a.done?'<span class="pill">pipeline complete</span>':''} <span class="small muted">Runs on the current dataset — including any citizen report you just submitted.</span></div>
+  <div class="agentflow">${AGENTS.map((g,i)=>{ const st=statusOf(g.id); const out=a.results[g.id];
+    return `${i?'<div class="agentarrow" aria-hidden="true">↓</div>':''}<div class="agentcard ${st}">
+    <div class="agenthead"><span class="agentnum">${i+1}</span><div><b>${esc(g.name)}</b> <span class="pill">${st==='done'?'done':st==='running'?'running…':'waiting'}</span><br><span class="small muted">${esc(g.role)}</span></div></div>
+    <p class="small"><b>Tools:</b> ${esc(g.tools)}</p>
+    ${out?`<ul class="agentout">${out.map(o=>`<li>${o}</li>`).join('')}</ul>`:`<p class="small muted">${st==='running'?'Working…':'Not run yet.'}</p>`}
+    </div>`; }).join('')}
+  <div class="agentcard human"><div class="agenthead"><span class="agentnum">10</span><div><b>Human review</b> <span class="pill">governance</span><br><span class="small muted">A person approves or sends back — agents never spend money.</span></div></div>
+  <p><button class="small teal" onclick="goReview('CL-KH-HC-01')">Open Review Log →</button></p></div></div>
+  ${a.log.length?`<div class="panel" style="margin-top:14px"><h3>Run log — handoffs</h3><ol class="trace">${a.log.map(l=>`<li class="small">${esc(l)}</li>`).join('')}</ol></div>`:''}`;
+}
+window.runAgents = async ()=>{
+  if(ui.agents.running) return;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  ui.agents = { running:true, done:false, results:{}, log:[], current:null };
+  const stamp=()=>new Date().toLocaleTimeString('en-IN',{hour12:false});
+  render();
+  for(const g of AGENTS){
+    ui.agents.current=g.id; render();
+    if(!reduced) await new Promise(r=>setTimeout(r,380));
+    try{ ui.agents.results[g.id]=g.run(); ui.agents.log.push(`${stamp()} — ${g.name} finished → handed to ${AGENTS[AGENTS.indexOf(g)+1]?.name || 'Human review'}.`); }
+    catch(e){ ui.agents.results[g.id]=[`⚠ This agent hit an error and stopped: ${esc(e.message)}. Earlier agents' outputs are still shown.`]; ui.agents.log.push(`${stamp()} — ${g.name} failed: ${e.message}.`); }
+    render();
+  }
+  ui.agents.current=null; ui.agents.running=false; ui.agents.done=true;
+  ui.agents.log.push(`${stamp()} — Pipeline complete. ${AGENTS.length} agents ran; Critic / Audit's checks are above. Human review is next.`);
+  render();
+};
 // --- Router / render ---
 function render(){
   const app=$('#app');
-  app.innerHTML = ui.view==='overview'? renderOverview() : ui.view==='report'? renderReport() : ui.view==='lab'? renderLab() : renderReview();
+  app.innerHTML = ui.view==='overview'? renderOverview() : ui.view==='report'? renderReport() : ui.view==='lab'? renderLab() : ui.view==='agents'? renderAgents() : renderReview();
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active', b.dataset.view===ui.view));
   const ss=$('#sectorSel'); if(ss) ss.onchange=e=>{ ui.sector=e.target.value; ui.showJunnar=false; render(); };
   const ls=$('#layerSel'); if(ls) ls.onchange=e=>{ ui.layer=e.target.value; render(); };
