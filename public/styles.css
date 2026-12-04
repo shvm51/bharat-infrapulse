@@ -118,7 +118,7 @@ table{width:100%;border-collapse:collapse;font-size:14.5px}
 th,td{border-bottom:1px solid var(--line-soft);padding:8px 8px;text-align:left;vertical-align:top}
 th{background:var(--paper2);color:var(--navy);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
 tbody tr:hover{background:#fffaf0}
-.num{text-align:right;font-variant-numeric:tabular-nums}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ev{color:var(--teal-d);text-decoration:underline;text-underline-offset:2px;cursor:pointer;background:none;border:0;padding:0;font-size:inherit;font-weight:700}
 .ev:hover{color:var(--rust)}
 

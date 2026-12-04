@@ -103,7 +103,7 @@ function renderOverview(){
   const mapSvg = `<svg viewBox="0 0 900 620" role="img" aria-label="Schematic map of Pune district pilot areas">
   <rect x="0" y="0" width="900" height="620" fill="#eef3ee"/><text x="20" y="30" font-size="14" fill="#5c6575">Schematic geography — labelled area markers, not to scale. Works without map tiles.</text>
   <path d="M120 80 Q450 40 780 120 Q860 320 700 540 Q400 600 160 480 Q60 300 120 80" fill="#f5efe0" stroke="#b9b09a" stroke-width="2"/>
-  <text x="430" y="300" font-size="13" fill="#8a8468">PUNE DISTRICT (pilot)</text>
+  <text x="430" y="590" font-size="13" font-weight="700" fill="#6b6350" letter-spacing="2">PUNE DISTRICT (pilot)</text>
   ${AREAS.map(a=>{ const f=flagFor(a.id); const [x,y]=pos[a.id]; const r= 26 + (f&&f.score? f.score/100*22:0);
     return `<g class="area ${ui.areaId===a.id?'sel':''}" onclick="selectArea('${a.id}')" tabindex="0"><circle cx="${x}" cy="${y}" r="${r.toFixed(0)}" fill="${mapColour(a, ui.layer, st)}" opacity="0.88"/><text x="${x}" y="${y+4}" text-anchor="middle" fill="#fff" style="fill:#fff">${esc(a.name)}</text><text class="sub" x="${x}" y="${y+r+16}" text-anchor="middle" font-size="12">${f&&f.score? 'Priority '+f.score.toFixed(1) : '—'}</text></g>`; }).join('')}
   </svg>`;
@@ -111,7 +111,7 @@ function renderOverview(){
     const c = ui.rankMode==='complaints'? cmp.find(x=>x.area.id===r.area.id) : null;
     const move = c && c.move!==0 ? `<span class="pill ${c.move>0?'warn':''}">${c.move>0?'▲ +'+c.move+' under evidence':'▼ '+c.move+' under evidence'}</span>` : '';
     const pct = ui.rankMode==='complaints'? Math.round(r.rawReports/23*100) : Math.round(r.score||0);
-    return `<div class="rankrow ${ui.areaId===r.area.id?'sel':''}" onclick="selectArea('${r.area.id}')"><span class="ranknum">${r.rank}</span><div><b>${esc(r.area.name)}</b> <span class="pill">${esc(r.flagship?r.flagship.cluster.id:'')}</span> · ${esc(r.flagship?r.flagship.cluster.sector:'')} — ${esc(r.flagship?r.flagship.cluster.title:'')}<br><span class="muted">${r.rawReports} reports · ${r.distinct} distinct incidents · pop. ${fmt(r.area.pop)}</span> ${move}<div class="scorebar"><i style="width:${pct}%"></i></div></div><span class="score">${ui.rankMode==='complaints'? r.rawReports+' reports' : (r.score===null?'—':r.score.toFixed(1)+' / 100')}</span></div>`; }).join('');
+    return `<div class="rankrow ${ui.areaId===r.area.id?'sel':''}" onclick="selectArea('${r.area.id}')"><span class="ranknum">${r.rank}</span><div><b>${esc(r.area.name)}</b> <span class="pill">${esc(r.flagship?r.flagship.cluster.id:'')}</span> · ${esc(r.flagship?r.flagship.cluster.sector:'')} — ${esc(r.flagship?r.flagship.cluster.title:'')}<br><span class="muted">${r.rawReports} reports in area · ${r.distinct} distinct incidents in area · pop. ${fmt(r.area.pop)}</span> ${move}<div class="scorebar"><i style="width:${pct}%"></i></div></div><span class="score">${ui.rankMode==='complaints'? r.rawReports+' reports' : (r.score===null?'—':r.score.toFixed(1)+' / 100')}</span></div>`; }).join('');
   return `<h2>District Overview — Pune district</h2><p class="muted">All figures are illustrative demo data. Every number on this screen is calculated from the shared seed records in <code>seed.mjs</code>.</p>
   <div class="cards"><div class="card"><b>${totalReports}</b><span>citizen reports (raw submissions)</span></div><div class="card"><b>${distinct}</b><span>distinct incidents</span></div><div class="card"><b>${CLUSTERS.length}</b><span>demand clusters · ${AREAS.length} pilot areas</span></div><div class="card"><b>${CANDIDATES.length}</b><span>candidate investments · ${inrCr(500)} test budget</span></div></div>
   <div class="controls"><label>Sector <select id="sectorSel">${['All',...['Healthcare','Water','Transport','Education']].map(s=>`<option ${ui.sector===s?'selected':''}>${s}</option>`).join('')}</select></label>
@@ -129,12 +129,12 @@ function renderOverview(){
   <button class="ghost small" onclick="goReport('${sel?sel.cluster.id:''}')">Submit a report for this area</button></p>
   ${ui.highlightReport?`<p class="flash"><b>New report ${esc(ui.highlightReport)}</b> is highlighted in this cluster below.</p>`:''}
   <div class="two"><div>${forecastChart(sel)}</div><div>
-  <table><tr><th>Measure</th><th class="num">Value</th></tr><tr><td>Raw reports</td><td class="num">${sel?raw(sel):''}</td></tr><tr><td>Distinct incidents</td><td class="num">${sel?sel.distinct:''}</td></tr><tr><td>Population affected</td><td class="num">${sel?fmt(sel.cluster.affectedPop)+' people':''}</td></tr><tr><td>Demand / capacity</td><td class="num">${sel?fmt(sel.cluster.demand)+' / '+fmt(sel.cluster.capacity)+' '+esc(sel.cluster.demandUnit):''}</td></tr><tr><td>Current shortfall</td><td class="num">${sel?fmt(sel.shortfall)+' '+esc(sel.cluster.demandUnit)+' ('+(sel.gapPct||0).toFixed(1)+'%)':''}</td></tr><tr><td>After planned project</td><td class="num">${sel?fmt(sel.residual)+' '+esc(sel.cluster.demandUnit)+' remain':''}</td></tr></table>
+  <table><tr><th>Measure</th><th class="num">Value</th></tr><tr><td>Raw reports (this cluster)</td><td class="num">${sel?raw(sel):''}</td></tr><tr><td>Distinct incidents (this cluster)</td><td class="num">${sel?sel.distinct:''}</td></tr><tr><td>Population affected</td><td class="num">${sel?fmt(sel.cluster.affectedPop)+' people':''}</td></tr><tr><td>Demand / capacity</td><td class="num">${sel?fmt(sel.cluster.demand)+' / '+fmt(sel.cluster.capacity)+' '+esc(sel.cluster.demandUnit):''}</td></tr><tr><td>Current shortfall</td><td class="num">${sel?fmt(sel.shortfall)+' '+esc(sel.cluster.demandUnit)+' ('+(sel.gapPct||0).toFixed(1)+'%)':''}</td></tr><tr><td>After planned project</td><td class="num">${sel?fmt(sel.residual)+' '+esc(sel.cluster.demandUnit)+' remain':''}</td></tr></table>
   <p class="small">Reports in this cluster: ${sel? sel.reports.slice(0,6).map(r=>`<button class="ev" onclick="showEvidence('${r.id}')">${r.id}</button>`).join(' '):''} ${sel&&sel.reports.length>6?`… +${sel.reports.length-6} more`:''}</p>
   </div></div>
   <div id="whyBox" style="margin-top:12px">${whyPanel(sel)}</div></div>`;
 }
-function rawLabel(s){ return `${s.rawReports} raw reports · ${s.distinct} distinct incidents · priority ${s.score?s.score.toFixed(1):'—'} / 100`; }
+function rawLabel(s){ return `${s.rawReports} raw reports in this cluster · ${s.distinct} distinct incidents in this cluster · priority ${s.score?s.score.toFixed(1):'—'} / 100`; }
 function raw(s){ return s.rawReports; }
 function compareBox(st, cmp){
   const moved = cmp.filter(c=>c.move!==0);
