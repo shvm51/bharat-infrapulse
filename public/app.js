@@ -1,5 +1,5 @@
 import { AREAS, CLUSTERS, INVENTORY, PROJECTS, CANDIDATES, INTERVENTIONS, HOUSEHOLD_SIZE, REPORTS, MONTH_LABELS, WEIGHTS, SERVICE_UNITS } from './seed.mjs';
-import { clusterStats, rankAreas, compareRankings, rankingsForSector, moveWord, khedWhatIf, peopleOf, findDuplicate, forecast, optimise, stressTest, explainExclusion, normaliseIssue, fmt, inrCr } from './engine.mjs';
+import { clusterStats, rankAreas, compareRankings, rankingsForSector, moveWord, khedWhatIf, peopleOf, utilityOf, findDuplicate, forecast, optimise, stressTest, explainExclusion, normaliseIssue, fmt, inrCr } from './engine.mjs';
 const $ = s => document.querySelector(s);
 const esc = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='bip_state_v1';
@@ -316,7 +316,13 @@ function labResultHtml(res){
   const added = prev? res.chosen.filter(p=>!prev.chosen.some(q=>q.id===p.id)) : [];
   const removed = prev? prev.chosen.filter(p=>!res.chosen.some(q=>q.id===p.id)) : [];
   const showPrev = prev && (prev.chosen.map(p=>p.id).sort().join(',')!==res.chosen.map(p=>p.id).sort().join(',') || prev.budget!==ui.budget || prev.strategy!==ui.strategy);
+  // If this strategy picks the same projects as Population Reach at this budget, say so plainly —
+  // otherwise it looks like the strategy switch did nothing.
+  const stratName = {population:'Population Reach', vulnerability:'Vulnerability Reduction', economic:'Economic Impact'}[ui.strategy];
+  const utility = res.chosen.reduce((s,p)=>s+utilityOf(p, ui.strategy),0);
+  const popSame = ui.strategy!=='population' && optimise(ui.budget,'population').chosen.map(p=>p.id).sort().join(',')===res.chosen.map(p=>p.id).sort().join(',');
   return `<div class="cards" style="grid-template-columns:repeat(3,1fr)"><div class="card"><b>${res.chosen.length} projects</b><span>funded</span></div><div class="card"><b>${inrCr(res.costCr)}</b><span>allocated of ${inrCr(ui.budget)}</span></div><div class="card"><b>${inrCr(res.unspent)}</b><span>remaining</span></div></div>
+  <p class="small">Strategy: <b>${esc(stratName)}</b> · Total utility under this strategy: <b>${fmt(Math.round(utility))}</b>${popSame?` · <b>Same projects as Population Reach at this budget</b> — the two strategies agree here, so the list looks identical even though the utility is different. Try ₹200 crore, or Vulnerability Reduction, to see the portfolios differ.`:''}</p>
   <p><b>Funded:</b> ${res.chosen.map(p=>esc(p.name)).join(' · ')}</p>
   <table><tr><th>ID</th><th>Project</th><th class="num">Cost</th><th class="num">People reached</th></tr>${res.chosen.map(p=>`<tr><td><button class="ev" onclick="showEvidence('${p.id}')">${p.id}</button></td><td>${esc(p.name)}</td><td class="num">${inrCr(p.costCr)}</td><td class="num">${fmt(peopleOf(p))} people</td></tr>`).join('')}<tr><td></td><td><b>Total</b></td><td class="num"><b>${inrCr(res.costCr)}</b></td><td class="num"><b>${fmt(res.reach)} people</b></td></tr></table>
   <p class="muted small">Combined project reach · may include overlap — projects may serve the same people, so this total is not a count of unique people.</p>
@@ -412,7 +418,8 @@ function render(){
   const rs=$('#rankSel'); if(rs) rs.onchange=e=>{ ui.rankMode=e.target.value; ui.showCompare=false; render(); };
   const ts=$('#traceSel'); if(ts) ts.onchange=e=>{ ui.traceFor=e.target.value; render(); };
   const bi=$('#budgetIn'); if(bi) bi.oninput=()=>{ if(ui.labResult){ ui.labStale=true; const b=$('#staleBanner'); if(b) b.style.display='block'; } };
-  const st2=$('#stratSel'); if(st2) st2.onchange=()=>{ if(ui.labResult){ ui.labStale=true; const b=$('#staleBanner'); if(b) b.style.display='block'; } };
+  if(bi) bi.onchange=()=>{ const v=Number(bi.value); if(!isNaN(v) && v>=0){ ui.budget=v; ui.labStale=false; ui.labResult=optimise(ui.budget, ui.strategy); render(); } };
+  const st2=$('#stratSel'); if(st2) st2.onchange=()=>{ ui.strategy=st2.value; ui.labStale=false; ui.labResult=optimise(ui.budget, ui.strategy); render(); };
   const pi=$('#photoIn'); if(pi) pi.onchange=e=>{ const f=e.target.files[0]; ui.photoStatus = f? `Photo attached: ${f.name} — preserved as an attachment; status: stored locally, not analysed without Gemini.`:'Photo: none attached.'; const el=$('#photoStatus'); if(el) el.textContent=ui.photoStatus; };
 }
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{ ui.view=b.dataset.view; render(); });
