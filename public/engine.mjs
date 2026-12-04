@@ -85,12 +85,40 @@ export function forecast(history){
   return { ok:true, slope:+slope.toFixed(3), intercept:+intercept.toFixed(2), forecast:fc,
     method:'Ordinary least squares on month index (0–11) vs distinct incidents first reported that month; next 3 months extrapolated, clamped at 0. Reporting trend only — not verified growth in service need.' };
 }
+export const peopleOf = p => p.peopleReached ?? p.reach;
+// --- Rankings for one sector (or 'All'): complaint vs evidence, generated from the active dataset ---
+export function rankingsForSector(stats, sector){
+  const sub = sector && sector!=='All' ? stats.filter(s=>s.cluster.sector===sector) : stats;
+  return compareRankings(sub);
+}
+export function moveWord(move){
+  if(move>0) return `rose ${move} place${move===1?'':'s'}`;
+  if(move<0) return `fell ${-move} place${move===-1?'':'s'}`;
+  return 'did not move';
+}
+// --- Khed healthcare what-if: demand/capacity arithmetic, PHC counted once ---
+// demand 18,400, capacity 9,200, PHC +3,600 (INT-KH-PHC-01), vans +1,900 (INT-KH-VAN-01)
+export function khedWhatIf(demand=18400, capacity=9200, phcAdd=3600, vanAdd=1900){
+  const scenarios = [
+    { key:'current', label:'Current capacity only', phc:false, vans:false },
+    { key:'phc', label:'With PHC expansion only', phc:true, vans:false },
+    { key:'vans', label:'With mobile health vans only', phc:false, vans:true },
+    { key:'both', label:'With both interventions', phc:true, vans:true },
+  ].map(s=>{
+    const added = (s.phc?phcAdd:0) + (s.vans?vanAdd:0);
+    const remaining = Math.max(0, demand - capacity - added);
+    return { ...s, added, remaining,
+      arithmetic:`${demand.toLocaleString('en-IN')} − ${capacity.toLocaleString('en-IN')}${s.phc?` − ${phcAdd.toLocaleString('en-IN')} (PHC)`:''}${s.vans?` − ${vanAdd.toLocaleString('en-IN')} (vans)`:''} = ${remaining.toLocaleString('en-IN')} visits/month` };
+  });
+  return { demand, capacity, phcAdd, vanAdd, scenarios };
+}
 // --- 0/1 knapsack by exhaustive enumeration (2^10 = 1,024 combos), deterministic tie-break ---
 export function utilityOf(p, strategy, statsByCluster){
   const vuln = (AREAS.find(a=>a.id===p.areaId)||{}).vulnerability || 50;
-  if(strategy==='vulnerability') return p.reach * vuln / 100;
-  if(strategy==='economic') return p.reach * p.econ / 100;
-  return p.reach; // population
+  const people = peopleOf(p); // ONE people-based metric for every project
+  if(strategy==='vulnerability') return people * vuln / 100;
+  if(strategy==='economic') return people * p.econ / 100;
+  return people; // population
 }
 export function optimise(budgetCr, strategy, statsByCluster){
   const cheapest = Math.min(...CANDIDATES.map(p=>p.costCr));
@@ -104,7 +132,7 @@ export function optimise(budgetCr, strategy, statsByCluster){
     if(cost > budgetCr) continue;
     const key = chosen.map(p=>p.id).sort().join(',');
     if(!best || util > best.utility + 1e-9 || (Math.abs(util-best.utility)<=1e-9 && (cost < best.costCr - 1e-9 || (Math.abs(cost-best.costCr)<=1e-9 && key < best.key)))){
-      best = { chosen, costCr:cost, utility:util, key, reach: chosen.reduce((s,p)=>s+p.reach,0) };
+      best = { chosen, costCr:cost, utility:util, key, reach: chosen.reduce((s,p)=>s+peopleOf(p),0) };
     }
   }
   if(!best) return { chosen:[], costCr:0, utility:0, reach:0, unspent:budgetCr, cheapest: Math.min(...CANDIDATES.map(p=>p.costCr)), note:`No project fits a budget of ${inrCr(budgetCr)}. The least expensive candidate costs ${inrCr(Math.min(...CANDIDATES.map(p=>p.costCr)))}.` };
@@ -120,7 +148,7 @@ export function stressTest(budgetCr, strategy){
     for(let mask=0; mask<(1<<n); mask++){ let cost=0, util=0; const chosen=[];
       for(let i=0;i<n;i++) if(mask>>i&1){ const p=CANDIDATES[i]; cost+=p.costCr*factor; util+=utilityOf(p,strategy); chosen.push(p); }
       if(cost>budgetCr) continue; const key=chosen.map(p=>p.id).sort().join(',');
-      if(!best || util>best.utility+1e-9 || (Math.abs(util-best.utility)<=1e-9 && (cost<best.costCr-1e-9 || (Math.abs(cost-best.costCr)<=1e-9 && key<best.key)))) best={chosen,costCr:+cost.toFixed(2),utility:util,key,reach:chosen.reduce((s,p)=>s+p.reach,0)};
+      if(!best || util>best.utility+1e-9 || (Math.abs(util-best.utility)<=1e-9 && (cost<best.costCr-1e-9 || (Math.abs(cost-best.costCr)<=1e-9 && key<best.key)))) best={chosen,costCr:+cost.toFixed(2),utility:util,key,reach:chosen.reduce((s,p)=>s+peopleOf(p),0)};
     }
     return best || { chosen:[], costCr:0, utility:0, reach:0 };
   };

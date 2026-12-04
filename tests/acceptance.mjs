@@ -1,7 +1,7 @@
 // Acceptance checks 1–7 (logic-level; UI checks are listed in README with manual steps).
 // Run: node tests/acceptance.mjs   (imports the same seed + engine the browser uses)
-import { REPORTS, CLUSTERS } from '../public/seed.mjs';
-import { clusterStats, rankAreas, compareRankings, findDuplicate, optimise, stressTest, forecast } from '../public/engine.mjs';
+import { REPORTS, CLUSTERS, CANDIDATES, PROJECTS, HOUSEHOLD_SIZE } from '../public/seed.mjs';
+import { clusterStats, rankAreas, compareRankings, rankingsForSector, moveWord, khedWhatIf, findDuplicate, optimise, stressTest, forecast } from '../public/engine.mjs';
 let pass=0, fail=0; const check=(name,cond,extra='')=>{ console.log(`${cond?'PASS':'FAIL'}  ${name}${extra?' — '+extra:''}`); cond?pass++:fail++; };
 const stats0 = clusterStats(REPORTS);
 check('Seed has ≥60 reports', REPORTS.length>=60, `${REPORTS.length} reports, ${new Set(REPORTS.map(r=>r.incidentId)).size} distinct incidents`);
@@ -29,7 +29,22 @@ for(const [budget,strategy] of [[500,'population'],[200,'population'],[500,'vuln
   console.log(`    ₹${budget}cr ${strategy}: [${res.chosen.map(p=>p.id+'('+p.costCr+')').join(', ')}] cost=${res.costCr} reach=${res.reach}`);
 }
 function inrCr0(n){ return '₹'+n+' crore'; }
+// --- Mulshi correction (item 1) ---
+const p04 = CANDIDATES.find(p=>p.id==='P04'), p06 = CANDIDATES.find(p=>p.id==='P06');
+check('Mulshi P04: households and people stored separately, conversion shown', p04.householdsServed===6400 && p04.peopleReached===6400*HOUSEHOLD_SIZE && p04.peopleReached===26880, `6,400 households × ${HOUSEHOLD_SIZE} = ${p04.peopleReached} people`);
+check('Baramati P06 corrected the same way', p06.householdsServed===4600 && p06.peopleReached===19320, `4,600 × ${HOUSEHOLD_SIZE} = 19,320 (was 31,900)`);
+check('Every candidate has a people-based reach for Population Reach', CANDIDATES.every(p=>typeof p.peopleReached==='number' && p.peopleReached>0), CANDIDATES.map(p=>`${p.id}:${p.peopleReached}`).join(' '));
+// --- Khed what-if (item 5) ---
+const kw = khedWhatIf();
+check('Khed what-if scenarios exact', kw.scenarios.map(s=>s.remaining).join(',')==='9200,5600,7300,3700', kw.scenarios.map(s=>`${s.key}=${s.remaining}`).join(', '));
+check('PHC expansion is one intervention (PRJ-KH-01 = P01 = INT-KH-PHC-01)', PROJECTS.find(p=>p.id==='PRJ-KH-01').interventionId==='INT-KH-PHC-01' && CANDIDATES.find(p=>p.id==='P01').interventionId==='INT-KH-PHC-01', 'capacity +3,600 counted once');
+// --- Junnar callout data (item 2) ---
+const jn = rankingsForSector(stats0,'All').find(c=>c.area.id==='JN');
+check('Junnar callout data generated: 6th → 4th, rose 2 places', jn.complaintRank===6 && jn.evidenceRank===4 && moveWord(jn.move)==='rose 2 places', `#${jn.complaintRank} → #${jn.evidenceRank}, ${moveWord(jn.move)}; shortfall ${jn.flagship.gapPct.toFixed(1)}%, vulnerability ${jn.flagship.area.vulnerability}`);
+check('Sector filter hides callout when no rank change (Healthcare)', rankingsForSector(stats0,'Healthcare').filter(c=>c.move>0 && c.flagship).length===0, 'no area rises under Healthcare-only ranking');
 const a500 = optimise(500,'population'), a200 = optimise(200,'population');
+check('Corrected ₹500 population portfolio', a500.chosen.map(p=>p.id).join(',')==='P01,P03,P05,P06,P07,P08,P09' && a500.costCr===498 && a500.reach===226220, `cost ${a500.costCr}, reach ${a500.reach}`);
+check('Corrected ₹200 population portfolio (changed by the Mulshi fix)', a200.chosen.map(p=>p.id).join(',')==='P03,P05,P08' && a200.costCr===198 && a200.reach===100900, `was P03,P06,P07 before the correction; now P03,P05,P08`);
 check('Check 5b: ₹500 vs ₹200 portfolios differ meaningfully', JSON.stringify(a500.chosen.map(p=>p.id))!==JSON.stringify(a200.chosen.map(p=>p.id)), `500: ${a500.chosen.map(p=>p.id)} | 200: ${a200.chosen.map(p=>p.id)}`);
 const st = stressTest(500,'population');
 console.log(`  Stress test ₹500 population: survive all 3: ${st.survive.join(',')||'—'}; drop out: ${st.dropped.join(',')||'—'}`);

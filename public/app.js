@@ -1,5 +1,5 @@
-import { AREAS, CLUSTERS, INVENTORY, PROJECTS, CANDIDATES, REPORTS, MONTH_LABELS, WEIGHTS, SERVICE_UNITS } from './seed.mjs';
-import { clusterStats, rankAreas, compareRankings, findDuplicate, forecast, optimise, stressTest, explainExclusion, normaliseIssue, fmt, inrCr } from './engine.mjs';
+import { AREAS, CLUSTERS, INVENTORY, PROJECTS, CANDIDATES, INTERVENTIONS, HOUSEHOLD_SIZE, REPORTS, MONTH_LABELS, WEIGHTS, SERVICE_UNITS } from './seed.mjs';
+import { clusterStats, rankAreas, compareRankings, rankingsForSector, moveWord, khedWhatIf, peopleOf, findDuplicate, forecast, optimise, stressTest, explainExclusion, normaliseIssue, fmt, inrCr } from './engine.mjs';
 const $ = s => document.querySelector(s);
 const esc = s => String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='bip_state_v1';
@@ -8,7 +8,7 @@ state.added ||= []; state.decisions ||= []; state.scenarios ||= {}; state.overri
 const save = ()=> localStorage.setItem(KEY, JSON.stringify(state));
 const allReports = ()=> [...REPORTS, ...state.added];
 const stats = ()=> clusterStats(allReports());
-const ui = { view:'overview', sector:'All', layer:'priority', rankMode:'evidence', areaId:'KH', clusterId:'CL-KH-HC-01', highlightReport:null, budget:500, strategy:'population', labResult:null, traceFor:null, lastAnalysis:null, lastReceipt:null };
+const ui = { view:'overview', sector:'All', layer:'priority', rankMode:'evidence', areaId:'KH', clusterId:'CL-KH-HC-01', highlightReport:null, budget:500, strategy:'population', labResult:null, labStale:false, showJunnar:false, khedWhatIf:false, whatIf:{phc:false, vans:false}, formLang:'en', traceFor:null, lastAnalysis:null, lastReceipt:null };
 let geminiAvailable = false;
 fetch('/api/analyse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({probe:true})}).then(r=>{ geminiAvailable = r.status!==501; $('#modeBadge').textContent = geminiAvailable?'Gemini server mode':'Local interpretation mode'; $('#modeBadge').className='badge '+(geminiAvailable?'gemini':'local'); }).catch(()=>{});
 function areaById(id){ return AREAS.find(a=>a.id===id); }
@@ -45,7 +45,8 @@ function showEvidence(id){
   } else if(id.startsWith('INV-')){ const v=INVENTORY.find(x=>x.id===id); html=`<h2>${id}</h2><p>${esc(v?v.detail:'')}</p>`; }
   else if(id.startsWith('DEM-')){ const a=areaById(id.slice(4)); html=`<h2>${id} — ${a?a.name:''} demographics (illustrative)</h2><p>Population ${a?fmt(a.pop):''}; vulnerability index ${a?a.vulnerability:''}/100; elderly ${a?a.elderlyPct:''}%; households ${a?fmt(a.households):''}.</p>`; }
   else if(id.startsWith('PRJ-')){ const p=PROJECTS.find(x=>x.id===id); html=`<h2>${id}</h2><p><b>${esc(p?p.name:'')}</b> — ${esc(p?p.status:'')}</p><p>${esc(p?p.detail:'')}</p>`; }
-  else if(id.startsWith('P0')){ const p=CANDIDATES.find(x=>x.id===id); html=`<h2>${id}</h2><p><b>${esc(p?p.name:'')}</b> · ${inrCr(p?p.costCr:0)} · reach ${p?fmt(p.reach):''} people</p><p>${esc(p?p.note:'')}</p>`; }
+  else if(id.startsWith('P0')){ const p=CANDIDATES.find(x=>x.id===id); html=`<h2>${id}</h2><p><b>${esc(p?p.name:'')}</b> · ${inrCr(p?p.costCr:0)} · ${p?fmt(peopleOf(p)):''} people reached${p&&p.householdsServed?` · ${fmt(p.householdsServed)} households × ${HOUSEHOLD_SIZE} people/household`:''}</p><p>${esc(p?p.note:'')}</p>${p&&p.interventionId?`<p>Intervention <b>${esc(p.interventionId)}</b> — the same intervention as the planned-project record where one exists; capacity is counted once.</p>`:''}`; }
+  else if(id.startsWith('INT-')){ const v=INTERVENTIONS.find(x=>x.id===id); html=`<h2>${id} — ${esc(v?v.name:'')}</h2><p>Planned project: ${v&&v.plannedProjectId?`<button class="ev" onclick="showEvidence('${v.plannedProjectId}')">${v.plannedProjectId}</button>`:'none'} · Candidate: ${v&&v.candidateId?`<button class="ev" onclick="showEvidence('${v.candidateId}')">${v.candidateId}</button>`:'—'}</p><p>Capacity added: ${v?fmt(v.capacityAdd)+' '+esc(v.capacityUnit):''} (counted once).</p><p>${esc(v?v.funding:'')}</p>`; }
   else html=`<h2>${esc(id)}</h2><p>Evidence record.</p>`;
   $('#evBody').innerHTML = html; $('#evDlg').showModal();
 }
@@ -99,20 +100,52 @@ function renderOverview(){
   const cmp = compareRankings(st);
   const totalReports = allReports().length, distinct = new Set(allReports().map(r=>r.incidentId)).size;
   const sel = flagFor(ui.areaId);
-  const pos = {KH:[330,150],MV:[210,260],MU:[180,420],HV:[520,330],JN:[560,110],BA:[640,470]};
-  const mapSvg = `<svg viewBox="0 0 900 620" role="img" aria-label="Schematic map of Pune district pilot areas">
-  <rect x="0" y="0" width="900" height="620" fill="#eef3ee"/><text x="20" y="30" font-size="14" fill="#5c6575">Schematic geography — labelled area markers, not to scale. Works without map tiles.</text>
-  <path d="M120 80 Q450 40 780 120 Q860 320 700 540 Q400 600 160 480 Q60 300 120 80" fill="#f5efe0" stroke="#b9b09a" stroke-width="2"/>
-  <text x="430" y="590" font-size="13" font-weight="700" fill="#6b6350" letter-spacing="2">PUNE DISTRICT (pilot)</text>
-  ${AREAS.map(a=>{ const f=flagFor(a.id); const [x,y]=pos[a.id]; const r= 26 + (f&&f.score? f.score/100*22:0);
-    return `<g class="area ${ui.areaId===a.id?'sel':''}" onclick="selectArea('${a.id}')" tabindex="0"><circle cx="${x}" cy="${y}" r="${r.toFixed(0)}" fill="${mapColour(a, ui.layer, st)}" opacity="0.88"/><text x="${x}" y="${y+4}" text-anchor="middle" fill="#fff" style="fill:#fff">${esc(a.name)}</text><text class="sub" x="${x}" y="${y+r+16}" text-anchor="middle" font-size="12">${f&&f.score? 'Priority '+f.score.toFixed(1) : '—'}</text></g>`; }).join('')}
+  // Schematic taluka shapes (positions approximate — see About the data).
+  // No verified surveyed boundary file was available to bundle, so this is
+  // explicitly a schematic; it works fully offline. Pilot talukas are coloured
+  // by the selected layer; the other talukas are muted.
+  const TALUKAS = [
+    {id:'JN', poly:'540,30 770,30 790,140 690,175 555,150', x:665, y:95, pilot:true},
+    {id:'AM', name:'Ambegaon', poly:'375,45 540,30 555,150 480,185 385,160', x:465, y:105},
+    {id:'KH', poly:'225,105 385,160 480,185 455,285 295,305 215,225', x:345, y:200, pilot:true},
+    {id:'MV', poly:'75,215 215,225 295,305 275,405 115,405 65,315', x:185, y:300, pilot:true},
+    {id:'SH', name:'Shirur', poly:'690,175 835,185 855,305 760,325 635,285 635,200', x:745, y:245},
+    {id:'HV', poly:'455,285 635,285 660,385 535,425 445,385', x:550, y:330, pilot:true},
+    {id:'DA', name:'Daund', poly:'660,385 760,325 855,305 875,425 785,465 695,465', x:775, y:390},
+    {id:'MU', poly:'115,405 275,405 295,505 215,565 105,525 85,455', x:190, y:475, pilot:true},
+    {id:'BH', name:'Bhor', poly:'295,505 455,470 535,425 620,525 520,575 375,545', x:450, y:505},
+    {id:'VE', name:'Velhe', poly:'535,425 660,385 695,465 620,525 535,525', x:605, y:465},
+    {id:'PU', name:'Purandar', poly:'520,575 620,525 690,500 740,550 650,590 520,590', x:625, y:548},
+    {id:'BA', poly:'690,470 790,470 880,430 890,560 780,595 690,560', x:790, y:510, pilot:true},
+    {id:'IN', name:'Indapur', poly:'780,595 890,560 890,612 800,612', x:842, y:590},
+  ];
+  const layerValue = a=>{
+    const f = flagFor(a.id);
+    const raw = st.filter(s=>s.cluster.areaId===a.id).reduce((n,s)=>n+s.rawReports,0);
+    if(ui.layer==='reports') return `${raw} reports in area`;
+    if(ui.layer==='gap') return f? `${(f.gapPct||0).toFixed(1)}% shortfall` : '—';
+    return f&&f.score? `Priority ${f.score.toFixed(1)}` : '—';
+  };
+  const mapSvg = `<svg viewBox="0 0 900 620" role="img" aria-label="Schematic map of Pune district talukas">
+  <rect x="0" y="0" width="900" height="620" fill="#eef3ee"/>
+  <text x="20" y="28" font-size="13" font-weight="700" fill="#5c6575">Schematic taluka map — shapes approximate, not surveyed boundaries. Works without map tiles.</text>
+  ${TALUKAS.map(t=>{
+    if(!t.pilot) return `<g class="taluka muted"><polygon points="${t.poly}"/><text x="${t.x}" y="${t.y}" text-anchor="middle">${esc(t.name)}</text></g>`;
+    const a = areaById(t.id);
+    return `<g class="taluka ${ui.areaId===t.id?'sel':''}" onclick="selectArea('${t.id}')" tabindex="0" role="button" aria-label="${esc(a.name)} taluka"><polygon points="${t.poly}" fill="${mapColour(a, ui.layer, st)}" opacity="0.92"/><text x="${t.x}" y="${t.y}" text-anchor="middle" font-size="15">${esc(a.name)}</text><text class="tsub" x="${t.x}" y="${t.y+18}" text-anchor="middle">${layerValue(a)}</text></g>`;
+  }).join('')}
+  <text x="20" y="606" font-size="12" font-weight="700" fill="#6b6350" letter-spacing="1">PUNE DISTRICT · PILOT TALUKAS COLOURED · OTHERS MUTED</text>
   </svg>`;
+  // Junnar discovery callout — generated from the active (sector-filtered) dataset
+  const cmpSector = rankingsForSector(st, ui.sector);
+  const movers = cmpSector.filter(c=>c.flagship && c.move>0).sort((a,b)=>b.move-a.move || a.evidenceRank-b.evidenceRank);
+  const topMover = movers[0] || null;
   const rankRows = ranks.map(r=>{
     const c = ui.rankMode==='complaints'? cmp.find(x=>x.area.id===r.area.id) : null;
     const move = c && c.move!==0 ? `<span class="pill ${c.move>0?'warn':''}">${c.move>0?'▲ +'+c.move+' under evidence':'▼ '+c.move+' under evidence'}</span>` : '';
     const pct = ui.rankMode==='complaints'? Math.round(r.rawReports/23*100) : Math.round(r.score||0);
     return `<div class="rankrow ${ui.areaId===r.area.id?'sel':''}" onclick="selectArea('${r.area.id}')"><span class="ranknum">${r.rank}</span><div><b>${esc(r.area.name)}</b> <span class="pill">${esc(r.flagship?r.flagship.cluster.id:'')}</span> · ${esc(r.flagship?r.flagship.cluster.sector:'')} — ${esc(r.flagship?r.flagship.cluster.title:'')}<br><span class="muted">${r.rawReports} reports in area · ${r.distinct} distinct incidents in area · pop. ${fmt(r.area.pop)}</span> ${move}<div class="scorebar"><i style="width:${pct}%"></i></div></div><span class="score">${ui.rankMode==='complaints'? r.rawReports+' reports' : (r.score===null?'—':r.score.toFixed(1)+' / 100')}</span></div>`; }).join('');
-  return `<h2>District Overview — Pune district</h2><p class="muted">All figures are illustrative demo data. Every number on this screen is calculated from the shared seed records in <code>seed.mjs</code>.</p>
+  return `<h2>District Overview — Pune district</h2><p class="muted">All figures are illustrative demo data, calculated from the shared seed records. <button class="ev" onclick="document.getElementById('dataDlg').showModal()">About the data</button></p>
   <div class="cards"><div class="card"><b>${totalReports}</b><span>citizen reports (raw submissions)</span></div><div class="card"><b>${distinct}</b><span>distinct incidents</span></div><div class="card"><b>${CLUSTERS.length}</b><span>demand clusters · ${AREAS.length} pilot areas</span></div><div class="card"><b>${CANDIDATES.length}</b><span>candidate investments · ${inrCr(500)} test budget</span></div></div>
   <div class="controls"><label>Sector <select id="sectorSel">${['All',...['Healthcare','Water','Transport','Education']].map(s=>`<option ${ui.sector===s?'selected':''}>${s}</option>`).join('')}</select></label>
   <label>Map layer <select id="layerSel">${[['reports','Citizen Reports'],['gap','Service Gap'],['priority','Investment Priority']].map(([v,l])=>`<option value="${v}" ${ui.layer===v?'selected':''}>${l}</option>`).join('')}</select></label>
@@ -120,12 +153,22 @@ function renderOverview(){
   <button class="ghost small" onclick="toggleCompare()">Compare with complaint count</button></div>
   <div id="compareBox">${ui.showCompare? compareBox(st,cmp):''}</div>
   <div class="grid"><div class="panel mapwrap">${mapSvg}
-  <div class="legend"><span><i class="sw" style="background:#0e7c7b"></i>Low / available (teal)</span><span><i class="sw" style="background:#d98a1f"></i>Emerging gap (amber)</span><span><i class="sw" style="background:#b4502a"></i>High priority (rust)</span><span class="muted">Layer: ${ui.layer==='reports'?'raw reports per area':ui.layer==='gap'?'service shortfall %':'priority score / 100'} · Circle size = priority</span></div></div>
-  <div><h3>Ranked priority areas ${ui.rankMode==='complaints'?'(by complaint count)':'(evidence-based)'}</h3>${rankRows}
+  <div class="legend"><span><i class="sw" style="background:#0e7c7b"></i>Low / available (teal)</span><span><i class="sw" style="background:#d98a1f"></i>Emerging gap (amber)</span><span><i class="sw" style="background:#b4502a"></i>High priority (rust)</span><span><i class="sw" style="background:#e9e2cd"></i>Other talukas (muted, not in pilot)</span><span class="muted">Layer: ${ui.layer==='reports'?'raw reports per area (area-wide)':ui.layer==='gap'?'service shortfall % — flagship cluster':'priority score / 100 — flagship cluster'}</span></div></div>
+  <div>${topMover? `<button class="insight" onclick="openMover('${topMover.area.id}')">
+    <h4>Why does ${esc(topMover.area.name)} move from ${topMover.complaintRank}th to ${topMover.evidenceRank}th?</h4>
+    <p>Only ${topMover.rawReports} reports in area, yet a ${(topMover.flagship.gapPct||0).toFixed(1)}% ${esc(topMover.flagship.cluster.sector.toLowerCase())} shortfall.</p>
+    <span class="go">See the comparison →</span></button>`:''}
+  <h3>Ranked priority areas ${ui.rankMode==='complaints'?'(by complaint count)':'(evidence-based)'}</h3>${rankRows}
   <p class="muted">Selecting a row highlights its area on the map; selecting the map opens the same detail panel.</p></div></div>
+  ${ui.showJunnar && movers.length? `<div class="panel" style="margin-top:16px" id="junnarCompare"><h3>Complaint count vs evidence — who moves?</h3>
+  <p class="muted">Largest upward movement first. Complaint counts are area-wide; shortfalls are for each area's flagship (highest-priority) cluster.</p>
+  <table><tr><th>Area</th><th class="num">Complaint rank</th><th class="num">Evidence rank</th><th>Change</th><th class="num">Flagship shortfall</th><th class="num">Vulnerability</th><th></th></tr>
+  ${movers.map(c=>`<tr><td><b>${esc(c.area.name)}</b></td><td class="num">#${c.complaintRank}</td><td class="num">#${c.evidenceRank}</td><td>${moveWord(c.move)}</td><td class="num">${(c.flagship.gapPct||0).toFixed(1)}% (${esc(c.flagship.cluster.sector)})</td><td class="num">${c.flagship.area.vulnerability}/100</td><td><button class="small teal" onclick="showEvidence('${c.flagship.cluster.id}')">View evidence</button></td></tr>`).join('')}</table>
+  <p class="small">Why ${esc(topMover.area.name)} rises: ${topMover.rawReports} raw reports in the area, but the flagship cluster's independently documented shortfall is ${(topMover.flagship.gapPct||0).toFixed(1)}% and vulnerability is ${topMover.flagship.area.vulnerability}/100 — evidence the complaint count cannot see.</p></div>`:''}
   <div class="panel" style="margin-top:16px" id="detailPanel"><h3>${esc(sel?sel.area.name:'')} — ${esc(sel?sel.cluster.title:'')} <span class="pill">${esc(sel?sel.cluster.id:'')}</span></h3>
   <p>${esc(sel?sel.area.note:'')} · Sector ${esc(sel?sel.cluster.sector: '')} · Service unit: ${esc(SERVICE_UNITS[sel?sel.cluster.sector:'Healthcare'])}</p>
   <p><b>${sel?rawLabel(sel):''}</b> <button class="amber" onclick="document.getElementById('whyBox').scrollIntoView({behavior:'smooth'})">Why is this a priority?</button>
+  ${sel&&sel.cluster.id==='CL-KH-HC-01'?`<button class="teal" onclick="openKhedWhatIf()">Test an investment for Khed</button>`:''}
   <button class="ghost small" onclick="goReport('${sel?sel.cluster.id:''}')">Submit a report for this area</button></p>
   ${ui.highlightReport?`<p class="flash"><b>New report ${esc(ui.highlightReport)}</b> is highlighted in this cluster below.</p>`:''}
   <div class="two"><div>${forecastChart(sel)}</div><div>
@@ -138,49 +181,61 @@ function rawLabel(s){ return `${s.rawReports} raw reports in this cluster · ${s
 function raw(s){ return s.rawReports; }
 function compareBox(st, cmp){
   const moved = cmp.filter(c=>c.move!==0);
-  return `<div class="tealbox"><b>Complaint count vs evidence-based priority</b><br>${moved.length? moved.map(c=>`<b>${esc(c.area.name)}</b>: complaint rank #${c.complaintRank} → evidence rank #${c.evidenceRank} (<b>${c.move>0?'+':''}${c.move} places</b>). Why: ${c.area.id==='JN'?'only 6 raw reports, but the largest service gap ('+(c.flagship.gapPct||0).toFixed(1)+'% shortfall) and the highest vulnerability (88/100) — evidence the complaint count cannot see.': 'gap '+((c.flagship.gapPct||0).toFixed(1))+'% and vulnerability '+c.flagship.area.vulnerability+'/100 outweigh raw volume.'}`).join('<br>') : 'Rankings agree — no area moved.'}<br><span class="muted">Junnar is the central case: fewest complaints (#6), yet #4 on evidence — and it rises because of independently documented shortfall, not because more people complained.</span></div>`;
+  return `<div class="tealbox"><b>Complaint count vs evidence-based priority</b><br>${moved.length? moved.map(c=>`<b>${esc(c.area.name)}</b>: complaint rank #${c.complaintRank} → evidence rank #${c.evidenceRank} (<b>${moveWord(c.move)}</b>). Why: ${c.area.id==='JN'?'only 6 raw reports in the area, but the largest service gap ('+(c.flagship.gapPct||0).toFixed(1)+'% shortfall) and the highest vulnerability (88/100) — evidence the complaint count cannot see.': 'gap '+((c.flagship.gapPct||0).toFixed(1))+'% and vulnerability '+c.flagship.area.vulnerability+'/100 outweigh raw volume.'}`).join('<br>') : 'Rankings agree — no area moved.'}<br><span class="muted">Junnar is the central case: fewest complaints (#6), yet #4 on evidence — and it rises because of independently documented shortfall, not because more people complained.</span></div>`;
 }
+window.openMover = id=>{ ui.areaId=id; const f=flagFor(id); if(f) ui.clusterId=f.cluster.id; ui.showJunnar=true; ui.highlightReport=null; render(); setTimeout(()=>{ const el=document.getElementById('junnarCompare'); if(el) el.scrollIntoView({behavior:'smooth', block:'nearest'}); },60); };
 window.selectArea = id=>{ ui.areaId=id; const f=flagFor(id); if(f) ui.clusterId=f.cluster.id; ui.highlightReport=null; render(); };
 window.toggleCompare = ()=>{ ui.showCompare=!ui.showCompare; ui.rankMode = ui.showCompare? 'complaints':'evidence'; render(); };
 window.goReport = cid=>{ ui.view='report'; ui.prefillCluster=cid; render(); };
 
 // --- Citizen Report ---
 const EXAMPLES = [
- {label:'Marathi — hospital travel (first)', text:'आमच्या गावातून हॉस्पिटलला जाण्यासाठी खूप वेळ लागतो.', lang:'Marathi'},
- {label:'Hindi — bus frequency', text:'इधर बस दिन में सिर्फ दो बार आती है और विद्यार्थियों को कॉलेज जाने में बहुत परेशानी होती है।', lang:'Hindi'},
- {label:'English — water supply', text:'We get water only on alternate days, and it is not enough for our families.', lang:'English'},
+ {label:'exMr', text:'आमच्या गावातून हॉस्पिटलला जाण्यासाठी खूप वेळ लागतो.', lang:'Marathi'},
+ {label:'exHi', text:'इधर बस दिन में सिर्फ दो बार आती है और विद्यार्थियों को कॉलेज जाने में बहुत परेशानी होती है।', lang:'Hindi'},
+ {label:'exEn', text:'We get water only on alternate days, and it is not enough for our families.', lang:'English'},
 ];
+// Citizen-form translations (planner workspace stays in English; only this form switches).
+const I18N = {
+en:{title:'Citizen Report',intro:'Type, speak, or use a bundled sample. You can correct every extracted detail before confirming. No contact details or exact home location are collected or shown to planners.',examples:'One-click examples:',yourReport:'Your report (Marathi / Hindi / English)',placeholder:'Type your report in your own words…',record:'● Record voice',stop:'■ Stop recording',playSample:'Play Marathi sample recording',useTranscript:'Use sample transcript',enterManual:'Enter transcript manually',photo:'Photo (optional)',area:'Area',areaPh:'— Select area —',analyse:'Analyse report',voiceDefault:'Voice: not recorded. If a real recording cannot be transcribed, use manual transcription — nothing is invented from audio.',photoDefault:'Photo: none attached.',interpTitle:'Interpretation — please check and correct',original:'Original:',interpMeaning:'Interpreted English meaning:',language:'Language:',mode:'Mode:',urgency:'Explicitly mentioned urgency / frequency:',locationNeeded:'Location needed:',locationText:'“Our village” does not identify a location. Please select the area below — no village, severity score, affected population or travel time has been invented.',sector:'Sector',issue:'Issue type',interpEditable:'Interpreted English (editable)',dupFound:'Possible duplicate — ',dupNone:'No duplicate found in the same cluster and time window.',confirm:'Confirm and submit report',persisted:'On confirmation the report is persisted (survives refresh) and issued a report ID.',receiptTitle:'Report confirmed',cluster:'Cluster:',before:'Before',after:'After',rawInCluster:'Raw submissions in cluster',distinctInCluster:'Distinct incidents',priorityScore:'Priority score',viewCluster:'View this report in its cluster',needText:'Please type or load a report first.',needArea:'Please select an area — “our village” does not identify one.',sampleVoice:'Bundled voice sample — transcript shown as a SAMPLE, not a live transcription.',sampleTranscript:'Bundled sample transcript (labelled sample): Marathi hospital-travel report.',manualNote:'Manual transcription: type what was said in the box above. No automatic transcription was attempted.',recSaved:'Recording saved in this browser. Automatic transcription is not available offline — please type the transcript manually above (manual transcription).',micUnavailable:'Microphone unavailable in this browser — use manual transcription or a bundled sample.',exMr:'Try a Marathi example',exHi:'Try a Hindi example',exEn:'Try an English example',formLang:'Form language:'},
+mr:{title:'नागरिक अहवाल',intro:'टाइप करा, बोला, किंवा तयार नमुना वापरा. निश्चित करण्यापूर्वी तुम्ही प्रत्येक तपशील दुरुस्त करू शकता. तुमचे संपर्क तपशील किंवा घराचे नेमके स्थान घेतले जात नाही किंवा नियोजकांना दाखवले जात नाही.',examples:'एक-क्लिक उदाहरणे:',yourReport:'तुमचा अहवाल (मराठी / हिंदी / इंग्रजी)',placeholder:'तुमचा अहवाल तुमच्या शब्दांत लिहा…',record:'● आवाज नोंदवा',stop:'■ नोंदणी थांबवा',playSample:'मराठी नमुना ध्वनिमुद्रण ऐका',useTranscript:'नमुना प्रतिलेख वापरा',enterManual:'प्रतिलेख स्वतः लिहा',photo:'फोटो (ऐच्छिक)',area:'तालुका',areaPh:'— तालुका निवडा —',analyse:'अहवाल तपासा',voiceDefault:'आवाज: नोंदवलेला नाही. खरे ध्वनिमुद्रण लिहून काढता आले नाही तर प्रतिलेख स्वतः लिहा — ध्वनीवरून काहीही अंदाज लावले जात नाही.',photoDefault:'फोटो: जोडलेला नाही.',interpTitle:'अर्थ — कृपया तपासा आणि दुरुस्त करा',original:'मूळ अहवाल:',interpMeaning:'इंग्रजीतील अर्थ:',language:'भाषा:',mode:'पद्धत:',urgency:'स्पष्टपणे नमूद केलेली तातडी / वारंवारता:',locationNeeded:'स्थान आवश्यक आहे:',locationText:'“आमचे गाव” यावरून स्थान ओळखता येत नाही. कृपया खालील तालुका निवडा — गाव, तीव्रता, लोकसंख्या किंवा प्रवास वेळ याबद्दल काहीही अंदाज लावलेला नाही.',sector:'क्षेत्र',issue:'समस्येचा प्रकार',interpEditable:'इंग्रजीतील अर्थ (बदलता येईल)',dupFound:'शक्यतो दुहेरी नोंद — ',dupNone:'त्याच समूहात आणि कालावधीत दुहेरी नोंद आढळली नाही.',confirm:'निश्चित करा आणि अहवाल पाठवा',persisted:'निश्चित केल्यावर अहवाल जतन केला जातो (पुन्हा उघडल्यावरही राहतो) आणि त्याला अहवाल क्रमांक मिळतो.',receiptTitle:'अहवाल निश्चित झाला',cluster:'समूह:',before:'आधी',after:'नंतर',rawInCluster:'समूहातील एकूण नोंदी',distinctInCluster:'वेगवेगळ्या घटना',priorityScore:'प्राधान्य गुण',viewCluster:'हा अहवाल त्याच्या समूहात पहा',needText:'कृपया प्रथम अहवाल लिहा किंवा उदाहरण निवडा.',needArea:'कृपया तालुका निवडा — “आमचे गाव” यावरून स्थान ओळखता येत नाही.',sampleVoice:'तयार ध्वनी नमुना — प्रतिलेख हा नमुना म्हणून दाखवला आहे, थेट लिप्यंतरण नाही.',sampleTranscript:'तयार नमुना प्रतिलेख (नमुना म्हणून चिन्हांकित): मराठी रुग्णालय-प्रवास अहवाल.',manualNote:'हस्तलिखित प्रतिलेख: वरील चौकटीत जे बोलले ते लिहा. स्वयंचलित लिप्यंतरण केलेले नाही.',recSaved:'ध्वनिमुद्रण या ब्राउझरमध्ये जतन झाले. ऑफलाइन स्वयंचलित लिप्यंतरण उपलब्ध नाही — कृपया वरील प्रतिलेख स्वतः लिहा.',micUnavailable:'या ब्राउझरमध्ये माइक उपलब्ध नाही — प्रतिलेख स्वतः लिहा किंवा तयार नमुना वापरा.',exMr:'मराठी उदाहरण वापरून पहा',exHi:'हिंदी उदाहरण वापरून पहा',exEn:'इंग्रजी उदाहरण वापरून पहा',formLang:'फॉर्मची भाषा:'},
+hi:{title:'नागरिक रिपोर्ट',intro:'टाइप करें, बोलें, या तैयार नमूना इस्तेमाल करें। पुष्टि करने से पहले आप हर विवरण सही कर सकते हैं। आपके संपर्क विवरण या घर का सटीक स्थान नहीं लिया जाता और न ही योजनाकारों को दिखाया जाता है।',examples:'एक-क्लिक उदाहरण:',yourReport:'आपकी रिपोर्ट (मराठी / हिंदी / अंग्रेज़ी)',placeholder:'अपनी रिपोर्ट अपने शब्दों में लिखें…',record:'● आवाज़ रिकॉर्ड करें',stop:'■ रिकॉर्डिंग रोकें',playSample:'मराठी नमूना रिकॉर्डिंग सुनें',useTranscript:'नमूना प्रतिलेख इस्तेमाल करें',enterManual:'प्रतिलेख स्वयं लिखें',photo:'फ़ोटो (वैकल्पिक)',area:'तालुका',areaPh:'— तालुका चुनें —',analyse:'रिपोर्ट जाँचें',voiceDefault:'आवाज़: रिकॉर्ड नहीं हुई। यदि असली रिकॉर्डिंग का प्रतिलेख नहीं बन सका, तो प्रतिलेख स्वयं लिखें — ऑडियो से कुछ भी अनुमान नहीं लगाया जाता।',photoDefault:'फ़ोटो: संलग्न नहीं है।',interpTitle:'व्याख्या — कृपया जाँचें और सही करें',original:'मूल रिपोर्ट:',interpMeaning:'अंग्रेज़ी में अर्थ:',language:'भाषा:',mode:'तरीका:',urgency:'स्पष्ट रूप से बताई गई तात्कालिकता / आवृत्ति:',locationNeeded:'स्थान आवश्यक है:',locationText:'“हमारा गाँव” से स्थान की पहचान नहीं होती। कृपया नीचे तालुका चुनें — गाँव, गंभीरता, जनसंख्या या यात्रा समय के बारे में कुछ भी अनुमान नहीं लगाया गया है।',sector:'क्षेत्र',issue:'समस्या का प्रकार',interpEditable:'अंग्रेज़ी में अर्थ (बदला जा सकता है)',dupFound:'संभावित दोहरी प्रविष्टि — ',dupNone:'उसी समूह और समयावधि में कोई दोहरी प्रविष्टि नहीं मिली।',confirm:'पुष्टि करें और रिपोर्ट भेजें',persisted:'पुष्टि पर रिपोर्ट सहेजी जाती है (रीफ़्रेश के बाद भी रहती है) और उसे रिपोर्ट आईडी मिलती है।',receiptTitle:'रिपोर्ट पुष्ट हो गई',cluster:'समूह:',before:'पहले',after:'बाद में',rawInCluster:'समूह में कुल प्रविष्टियाँ',distinctInCluster:'अलग-अलग घटनाएँ',priorityScore:'प्राथमिकता स्कोर',viewCluster:'इस रिपोर्ट को उसके समूह में देखें',needText:'कृपया पहले रिपोर्ट लिखें या उदाहरण चुनें।',needArea:'कृपया तालुका चुनें — “हमारा गाँव” से स्थान की पहचान नहीं होती।',sampleVoice:'तैयार आवाज़ नमूना — प्रतिलेख नमूने के रूप में दिखाया गया है, लाइव प्रतिलेखन नहीं।',sampleTranscript:'तैयार नमूना प्रतिलेख (नमूना चिह्नित): मराठी अस्पताल-यात्रा रिपोर्ट।',manualNote:'हस्तलिखित प्रतिलेख: ऊपर दिए बॉक्स में जो कहा गया वह लिखें। स्वचालित प्रतिलेखन नहीं किया गया।',recSaved:'रिकॉर्डिंग इस ब्राउज़र में सहेजी गई। ऑफ़लाइन स्वचालित प्रतिलेखन उपलब्ध नहीं है — कृपया ऊपर प्रतिलेख स्वयं लिखें।',micUnavailable:'इस ब्राउज़र में माइक उपलब्ध नहीं है — प्रतिलेख स्वयं लिखें या तैयार नमूना इस्तेमाल करें।',exMr:'मराठी उदाहरण आज़माएँ',exHi:'हिंदी उदाहरण आज़माएँ',exEn:'अंग्रेज़ी उदाहरण आज़माएँ',formLang:'फ़ॉर्म की भाषा:'},
+};
+const t = k => (I18N[ui.formLang] && I18N[ui.formLang][k]) || I18N.en[k] || k;
+window.setFormLang = lang=>{ const ta=$('#repText'); if(ta) ui.draftText=ta.value; const as=$('#areaSel'); if(as) ui.draftArea=as.value; ui.formLang=lang; render(); };
 function renderReport(){
   const a = ui.lastAnalysis, r = ui.lastReceipt;
-  return `<h2>Citizen Report</h2><p class="muted">Type, speak, or use a bundled sample. The citizen can correct every extracted field before confirming. No contact details or exact home location are collected or shown to planners.</p>
-  <div class="panel"><p><b>One-click examples:</b> ${EXAMPLES.map((e,i)=>`<button class="example ghost small" onclick="loadExample(${i})">${esc(e.label)}</button>`).join('')}</p>
-  <label><b>Your report (Marathi / Hindi / English)</b></label><textarea id="repText" placeholder="Type your report in your own words…">${esc(ui.draftText||'')}</textarea>
-  <div class="controls"><button class="teal small" id="recBtn" onclick="toggleRec()">● Record voice</button>
-  <button class="ghost small" onclick="useSampleVoice()">Use bundled voice sample (Marathi, labelled sample)</button>
-  <button class="ghost small" onclick="manualTranscript()">I recorded audio — type the transcript manually</button>
-  <label>Photo (optional) <input type="file" id="photoIn" accept="image/*"></label>
-  <label>Area <select id="areaSel"><option value="">— Select area —</option>${AREAS.map(x=>`<option value="${x.id}" ${ui.draftArea===x.id?'selected':''}>${x.name}</option>`).join('')}</select></label></div>
-  <p class="small" id="voiceStatus">${esc(ui.voiceStatus||'Voice: not recorded. If a real recording cannot be transcribed, use manual transcription — nothing is invented from audio.')}</p>
-  <p class="small" id="photoStatus">${esc(ui.photoStatus||'Photo: none attached.')}</p>
-  <button class="amber" onclick="analyseReport()">Analyse report</button>
+  return `<h2>${esc(t('title'))}</h2><p class="muted">${esc(t('intro'))}</p>
+  <div class="panel"><p><b>${esc(t('formLang'))}</b> <span class="langswitch">${[['en','English'],['mr','मराठी'],['hi','हिन्दी']].map(([v,l])=>`<button class="${ui.formLang===v?'active':''}" onclick="setFormLang('${v}')">${l}</button>`).join('')}</span></p>
+  <p><b>${esc(t('examples'))}</b> ${EXAMPLES.map((e,i)=>`<button class="example ghost small" onclick="loadExample(${i})">${esc(t(e.label))}</button>`).join('')}</p>
+  <label><b>${esc(t('yourReport'))}</b></label><textarea id="repText" placeholder="${esc(t('placeholder'))}">${esc(ui.draftText||'')}</textarea>
+  <div class="controls"><button class="teal small" id="recBtn" onclick="toggleRec()">${esc(t('record'))}</button>
+  <button class="ghost small" onclick="useSampleVoice()">${esc(t('playSample'))}</button>
+  <button class="ghost small" onclick="useSampleTranscript()">${esc(t('useTranscript'))}</button>
+  <button class="ghost small" onclick="manualTranscript()">${esc(t('enterManual'))}</button>
+  <label>${esc(t('photo'))} <input type="file" id="photoIn" accept="image/*"></label>
+  <label>${esc(t('area'))} <select id="areaSel"><option value="">${esc(t('areaPh'))}</option>${AREAS.map(x=>`<option value="${x.id}" ${ui.draftArea===x.id?'selected':''}>${x.name}</option>`).join('')}</select></label></div>
+  <p class="small" id="voiceStatus">${esc(ui.voiceStatus||t('voiceDefault'))}</p>
+  <p class="small" id="photoStatus">${esc(ui.photoStatus||t('photoDefault'))}</p>
+  <button class="amber" onclick="analyseReport()">${esc(t('analyse'))}</button>
   <span class="muted small" id="modeNote">Interpretation: ${geminiAvailable?'Gemini (server-side, key on server)':'local interpretation mode — small multilingual vocabulary, editable fields'}</span></div>
   ${a? analysisPanel(a):''}
   ${r? receiptPanel(r):''}`;
 }
-window.loadExample = i=>{ ui.draftText=EXAMPLES[i].text; ui.voiceStatus = i===0? 'Bundled sample transcript (labelled sample): Marathi hospital-travel report.':'Example loaded.'; ui.lastAnalysis=null; ui.lastReceipt=null; render(); };
-window.useSampleVoice = ()=>{ ui.draftText=EXAMPLES[0].text; ui.voiceStatus='Bundled voice sample — transcript shown as a SAMPLE, not a live transcription. Playback: your browser may read it aloud in Marathi.'; try{ const u=new SpeechSynthesisUtterance(EXAMPLES[0].text); u.lang='mr-IN'; speechSynthesis.speak(u);}catch(e){} ui.lastAnalysis=null; render(); };
-window.manualTranscript = ()=>{ ui.voiceStatus='Manual transcription: type what was said in the box above. No automatic transcription was attempted.'; render(); };
+window.loadExample = i=>{ ui.draftText=EXAMPLES[i].text; ui.voiceStatus = i===0? t('sampleTranscript') : 'Example loaded.'; ui.lastAnalysis=null; ui.lastReceipt=null; render(); };
+window.useSampleVoice = ()=>{ ui.draftText=EXAMPLES[0].text; ui.voiceStatus=t('sampleVoice'); try{ const u=new SpeechSynthesisUtterance(EXAMPLES[0].text); u.lang='mr-IN'; speechSynthesis.speak(u);}catch(e){} ui.lastAnalysis=null; render(); };
+window.useSampleTranscript = ()=>{ ui.draftText=EXAMPLES[0].text; ui.voiceStatus=t('sampleTranscript'); ui.lastAnalysis=null; render(); };
+window.manualTranscript = ()=>{ ui.voiceStatus=t('manualNote'); render(); };
 let mediaRecorder=null, chunks=[];
 window.toggleRec = async ()=>{
   if(mediaRecorder && mediaRecorder.state==='recording'){ mediaRecorder.stop(); $('#recBtn').textContent='● Record voice'; return; }
   try{ const stream=await navigator.mediaDevices.getUserMedia({audio:true}); mediaRecorder=new MediaRecorder(stream); chunks=[];
     mediaRecorder.ondataavailable=e=>chunks.push(e.data);
-    mediaRecorder.onstop=()=>{ ui.voiceStatus='Recording saved in this browser. Automatic transcription is not available offline — please type the transcript manually above (manual transcription).'; stream.getTracks().forEach(t=>t.stop()); render(); };
-    mediaRecorder.start(); $('#recBtn').textContent='■ Stop recording'; ui.voiceStatus='Recording…'; render(); }
-  catch(e){ ui.voiceStatus='Microphone unavailable in this browser — use manual transcription or a bundled sample.'; render(); }
+    mediaRecorder.onstop=()=>{ ui.voiceStatus=t('recSaved'); stream.getTracks().forEach(t=>t.stop()); render(); };
+    mediaRecorder.start(); $('#recBtn').textContent=t('stop'); ui.voiceStatus='Recording…'; render(); }
+  catch(e){ ui.voiceStatus=t('micUnavailable'); render(); }
 };
 window.analyseReport = async ()=>{
-  const text = ($('#repText')?.value||'').trim(); if(!text){ alert('Please type or load a report first.'); return; }
+  const text = ($('#repText')?.value||'').trim(); if(!text){ alert(t('needText')); return; }
   const area = $('#areaSel')?.value || ui.draftArea || '';
   ui.draftText=text; ui.draftArea=area;
   const inter = await interpret(text);
@@ -190,21 +245,21 @@ window.analyseReport = async ()=>{
 };
 function analysisPanel(a){
   const dup = a.clusterId? findDuplicate(allReports(), {incidentId:'INC-NEW-'+normaliseIssue(a.text).slice(0,8), clusterId:a.clusterId, text:a.text}) : null;
-  return `<div class="panel" style="margin-top:14px"><h3>Interpretation — please check and correct</h3>
-  <p><b>Original:</b> “${esc(a.text)}”</p>
-  <p><b>Interpreted English meaning:</b> ${esc(a.english)} &nbsp;·&nbsp; <b>Language:</b> ${esc(a.language)} &nbsp;·&nbsp; <b>Mode:</b> ${a.mode==='gemini'?'Gemini (server)':'Local interpretation (labelled)'}<br>
-  <b>Explicitly mentioned urgency / frequency:</b> ${esc(a.urgency)} — nothing else about severity, affected population or travel time is inferred from this sentence.</p>
-  ${a.areaRequired? '<div class="warnbox"><b>Location needed:</b> “our village” does not identify a location. Please select the area below — no village, severity score, affected population or travel time has been invented.</div>':''}
-  <div class="two"><div><label>Sector <select id="editSector">${['Healthcare','Water','Transport','Education'].map(s=>`<option ${a.sector===s?'selected':''}>${s}</option>`).join('')}</select></label><br>
-  <label>Issue type <input id="editIssue" value="${esc(a.issueTag)}"></label><br>
-  <label>Area <select id="editArea"><option value="">— Select area —</option>${AREAS.map(x=>`<option value="${x.id}" ${a.area===x.id?'selected':''}>${x.name}</option>`).join('')}</select></label></div>
-  <div><label>Interpreted English (editable) <input id="editEn" style="width:100%" value="${esc(a.english)}"></label><p class="muted small">Duplicate check: ${dup? 'Possible duplicate — '+esc(dup.reason)+' A reviewer can correct this. Confirming will still count the raw submission; the distinct-incident count will not change.' : 'No duplicate found in the same cluster and time window.'}</p></div></div>
-  <button class="teal" onclick="confirmReport()">Confirm and submit report</button> <span class="muted small">On confirmation the report is persisted (survives refresh) and issued a report ID.</span></div>`;
+  return `<div class="panel" style="margin-top:14px"><h3>${esc(t('interpTitle'))}</h3>
+  <p><b>${esc(t('original'))}</b> “${esc(a.text)}”</p>
+  <p><b>${esc(t('interpMeaning'))}</b> ${esc(a.english)} &nbsp;·&nbsp; <b>${esc(t('language'))}</b> ${esc(a.language)} &nbsp;·&nbsp; <b>${esc(t('mode'))}</b> ${a.mode==='gemini'?'Gemini (server)':'Local interpretation (labelled)'}<br>
+  <b>${esc(t('urgency'))}</b> ${esc(a.urgency)} — nothing else about severity, affected population or travel time is inferred from this sentence.</p>
+  ${a.areaRequired? `<div class="warnbox"><b>${esc(t('locationNeeded'))}</b> ${esc(t('locationText'))}</div>`:''}
+  <div class="two"><div><label>${esc(t('sector'))} <select id="editSector">${['Healthcare','Water','Transport','Education'].map(s=>`<option ${a.sector===s?'selected':''}>${s}</option>`).join('')}</select></label><br>
+  <label>${esc(t('issue'))} <input id="editIssue" value="${esc(a.issueTag)}"></label><br>
+  <label>${esc(t('area'))} <select id="editArea"><option value="">${esc(t('areaPh'))}</option>${AREAS.map(x=>`<option value="${x.id}" ${a.area===x.id?'selected':''}>${x.name}</option>`).join('')}</select></label></div>
+  <div><label>${esc(t('interpEditable'))} <input id="editEn" style="width:100%" value="${esc(a.english)}"></label><p class="muted small">Duplicate check: ${dup? esc(t('dupFound'))+esc(dup.reason)+' A reviewer can correct this. Confirming will still count the raw submission; the distinct-incident count will not change.' : esc(t('dupNone'))}</p></div></div>
+  <button class="teal" onclick="confirmReport()">${esc(t('confirm'))}</button> <span class="muted small">${esc(t('persisted'))}</span></div>`;
 }
 window.confirmReport = ()=>{
   const a=ui.lastAnalysis; if(!a) return;
   const area = $('#editArea')?.value || a.area;
-  if(!area){ alert('Please select an area — “our village” does not identify one.'); return; }
+  if(!area){ alert(t('needArea')); return; }
   const sector = $('#editSector')?.value || a.sector;
   const cluster = CLUSTERS.find(c=>c.issueTag===($('#editIssue')?.value||a.issueTag) && c.areaId===area) || CLUSTERS.find(c=>c.areaId===area && c.sector===sector) || flagFor(area).cluster;
   const before = stats().find(s=>s.cluster.id===cluster.id);
@@ -221,35 +276,69 @@ window.confirmReport = ()=>{
   ui.lastAnalysis=null; ui.draftText=''; render();
 };
 function receiptPanel(r){
-  return `<div class="panel tealbox" style="margin-top:14px"><h3>Report confirmed — ${r.rec.id}</h3>
-  <p>Cluster: <b>${esc(r.cluster.title)}</b> (${r.cluster.id}) · Area ${esc(areaById(r.rec.areaId).name)} · Incident ${esc(r.rec.incidentId)} ${r.rec.duplicateOf?`· duplicate of ${esc(r.rec.duplicateOf)} — raw submissions rise, distinct incidents do not`:''}</p>
-  <table><tr><th></th><th class="num">Before</th><th class="num">After</th></tr>
-  <tr><td>Raw submissions in cluster</td><td class="num">${r.before.raw}</td><td class="num"><b>${r.after.raw}</b></td></tr>
-  <tr><td>Distinct incidents</td><td class="num">${r.before.distinct}</td><td class="num"><b>${r.after.distinct}</b></td></tr>
-  <tr><td>Priority score</td><td class="num">${r.before.score.toFixed(1)}</td><td class="num"><b>${r.after.score.toFixed(1)}</b></td></tr></table>
+  return `<div class="panel tealbox" style="margin-top:14px"><h3>${esc(t('receiptTitle'))} — ${r.rec.id}</h3>
+  <p>${esc(t('cluster'))} <b>${esc(r.cluster.title)}</b> (${r.cluster.id}) · Area ${esc(areaById(r.rec.areaId).name)} · Incident ${esc(r.rec.incidentId)} ${r.rec.duplicateOf?`· duplicate of ${esc(r.rec.duplicateOf)} — raw submissions rise, distinct incidents do not`:''}</p>
+  <table><tr><th></th><th class="num">${esc(t('before'))}</th><th class="num">${esc(t('after'))}</th></tr>
+  <tr><td>${esc(t('rawInCluster'))}</td><td class="num">${r.before.raw}</td><td class="num"><b>${r.after.raw}</b></td></tr>
+  <tr><td>${esc(t('distinctInCluster'))}</td><td class="num">${r.before.distinct}</td><td class="num"><b>${r.after.distinct}</b></td></tr>
+  <tr><td>${esc(t('priorityScore'))}</td><td class="num">${r.before.score.toFixed(1)}</td><td class="num"><b>${r.after.score.toFixed(1)}</b></td></tr></table>
   ${r.rec.photo?`<p class="small">Photo: ${esc(r.rec.photo)}</p>`:''}
-  <p><button class="amber" onclick="viewInCluster('${r.cluster.id}','${r.rec.id}')">View this report in its cluster</button></p></div>`;
+  <p><button class="amber" onclick="viewInCluster('${r.cluster.id}','${r.rec.id}')">${esc(t('viewCluster'))}</button></p></div>`;
 }
 window.viewInCluster = (cid, rid)=>{ const c=clusterById(cid); ui.view='overview'; ui.areaId=c.areaId; ui.clusterId=cid; ui.highlightReport=rid; render(); setTimeout(()=>{ const el=document.getElementById('detailPanel'); if(el) el.scrollIntoView({behavior:'smooth'}); },50); };
 
 // --- Investment Lab ---
+function khedWhatIfPanel(){
+  const kw = khedWhatIf();
+  const cur = kw.scenarios.find(s=>s.phc===ui.whatIf.phc && s.vans===ui.whatIf.vans);
+  const inPortfolio = id => ui.labResult && ui.labResult.chosen.some(p=>p.id===id);
+  return `<div class="panel whatif" id="khedWhatIf"><h3>What-if — Khed healthcare (manual, not the optimizer's portfolio)</h3>
+  <p><b>Current capacity:</b> 9,200 visits/month · <b>Demand:</b> 18,400 visits/month · <b>Current shortfall:</b> 9,200 visits/month. Toggle an intervention to see the projected gap — the arithmetic is shown for every scenario.</p>
+  <label><input type="checkbox" ${ui.whatIf.phc?'checked':''} onchange="toggleWhatIf('phc')"> <b>PHC expansion — <button class="ev" onclick="showEvidence('INT-KH-PHC-01')">INT-KH-PHC-01</button></b> · +3,600 visits/month · ₹95 crore if selected as P01 · <span class="muted">Planned (PRJ-KH-01), <b>not yet funded</b> — same intervention as candidate P01, capacity counted once.</span></label>
+  <label><input type="checkbox" ${ui.whatIf.vans?'checked':''} onchange="toggleWhatIf('vans')"> <b>Mobile health vans (×2) — <button class="ev" onclick="showEvidence('INT-KH-VAN-01')">INT-KH-VAN-01</button></b> · +1,900 visits/month · ₹38 crore if selected as P07 · <span class="muted">Proposed, no planned-project record.</span></label>
+  <p><b>Remaining shortfall with your selection: ${fmt(cur.remaining)} visits/month</b><br><span class="small">${esc(cur.arithmetic)}</span></p>
+  <table><tr><th>Scenario</th><th class="num">Capacity added</th><th class="num">Remaining shortfall</th><th>Arithmetic (demand − capacity − additions)</th></tr>
+  ${kw.scenarios.map(s=>`<tr style="${s.key===cur.key?'background:#e8f4f3;font-weight:700':''}"><td>${esc(s.label)}</td><td class="num">${fmt(s.added)} visits/month</td><td class="num">${fmt(s.remaining)} visits/month</td><td class="small">${esc(s.arithmetic)}</td></tr>`).join('')}</table>
+  <p class="muted small">Assumptions: demand and current capacity are from the Khed healthcare inventory (INV-KH-HC-01); additions are the intervention records above. A planned project is not committed funding — selecting P01 or P07 in the optimizer below would consume simulated budget. ${inPortfolio('P01')||inPortfolio('P07')? 'Note: '+(inPortfolio('P01')?'P01':'')+(inPortfolio('P01')&&inPortfolio('P07')?' and ':'')+(inPortfolio('P07')?'P07':'')+' is in the current optimizer portfolio — this panel still counts its capacity once, separately from the portfolio cost.':''}</p></div>`;
+}
+window.openKhedWhatIf = ()=>{ ui.view='lab'; ui.khedWhatIf=true; ui.whatIf={phc:false, vans:false}; render(); setTimeout(()=>{ const el=document.getElementById('khedWhatIf'); if(el) el.scrollIntoView({behavior:'smooth'}); },60); };
+window.toggleWhatIf = k=>{ ui.whatIf[k]=!ui.whatIf[k]; render(); setTimeout(()=>{ const el=document.getElementById('khedWhatIf'); if(el) el.scrollIntoView({behavior:'smooth', block:'nearest'}); },60); };
+function labResultHtml(res){
+  if(!res) return '<p class="muted">No portfolio run yet — set a budget and strategy, then press <b>Optimise portfolio</b>.</p>';
+  const prev = state.lastSaved ? state.scenarios[state.lastSaved] : null;
+  if(res.chosen.length===0) return `<div class="redbox"><b>Empty result — no project funded.</b><br>${esc(res.note||'')}</div>`;
+  const kept = prev? res.chosen.filter(p=>prev.chosen.some(q=>q.id===p.id)) : [];
+  const added = prev? res.chosen.filter(p=>!prev.chosen.some(q=>q.id===p.id)) : [];
+  const removed = prev? prev.chosen.filter(p=>!res.chosen.some(q=>q.id===p.id)) : [];
+  const showPrev = prev && (prev.chosen.map(p=>p.id).sort().join(',')!==res.chosen.map(p=>p.id).sort().join(',') || prev.budget!==ui.budget || prev.strategy!==ui.strategy);
+  return `<div class="cards" style="grid-template-columns:repeat(3,1fr)"><div class="card"><b>${res.chosen.length} projects</b><span>funded</span></div><div class="card"><b>${inrCr(res.costCr)}</b><span>allocated of ${inrCr(ui.budget)}</span></div><div class="card"><b>${inrCr(res.unspent)}</b><span>remaining</span></div></div>
+  <p><b>Funded:</b> ${res.chosen.map(p=>esc(p.name)).join(' · ')}</p>
+  <table><tr><th>ID</th><th>Project</th><th class="num">Cost</th><th class="num">People reached</th></tr>${res.chosen.map(p=>`<tr><td><button class="ev" onclick="showEvidence('${p.id}')">${p.id}</button></td><td>${esc(p.name)}</td><td class="num">${inrCr(p.costCr)}</td><td class="num">${fmt(peopleOf(p))} people</td></tr>`).join('')}<tr><td></td><td><b>Total</b></td><td class="num"><b>${inrCr(res.costCr)}</b></td><td class="num"><b>${fmt(res.reach)} people</b></td></tr></table>
+  <p class="muted small">Combined project reach · may include overlap — projects may serve the same people, so this total is not a count of unique people.</p>
+  ${showPrev?`<p><b>Compared with saved Scenario ${state.lastSaved} (${inrCr(prev.budget)} · ${esc(prev.strategy)}):</b> Kept ${kept.map(p=>p.id).join(', ')||'—'} · Added ${added.map(p=>p.id).join(', ')||'—'} · Removed ${removed.map(p=>p.id).join(', ')||'—'}</p>`:''}
+  <p><button class="small teal" onclick="saveScenario('A')">Save as Scenario A</button> <button class="small teal" onclick="saveScenario('B')">Save as Scenario B</button>
+  <label>Why was a project excluded? <select id="exclSel">${CANDIDATES.filter(p=>!res.chosen.some(c=>c.id===p.id)).map(p=>`<option value="${p.id}">${p.id} ${esc(p.name)}</option>`).join('')}</select></label> <button class="small ghost" onclick="explainExcl()">Explain</button> <span id="exclOut" class="small"></span></p>`;
+}
 function renderLab(){
   const res = ui.labResult, st = stressTest(ui.budget, ui.strategy);
   const A = state.scenarios.A, B = state.scenarios.B;
-  return `<h2>Investment Lab</h2><p class="muted">Real 0/1 knapsack: all 2<sup>10</sup> = 1,024 combinations enumerated; highest total utility within budget wins; deterministic tie-break (higher utility → lower cost → lexicographic IDs). Utility by strategy: Population Reach = people reached; Vulnerability Reduction = reach × area vulnerability ÷ 100; Economic Impact = reach × economic rating ÷ 100. Beneficiary counts are <b>not</b> added as unique people across overlapping projects.</p>
+  return `<h2>Investment Lab</h2><p class="muted">The result appears directly below the budget controls. Candidate projects are listed underneath for inspection.</p>
+  ${ui.khedWhatIf? khedWhatIfPanel():''}
   <div class="panel"><div class="controls"><label>Budget (₹ crore) <input type="number" id="budgetIn" value="${ui.budget}" min="0" step="10" style="width:110px"></label>
   <button class="ghost small" onclick="setBudget(200)">₹200 crore</button><button class="ghost small" onclick="setBudget(500)">₹500 crore</button>
   <label>Strategy <select id="stratSel">${[['population','Population Reach'],['vulnerability','Vulnerability Reduction'],['economic','Economic Impact']].map(([v,l])=>`<option value="${v}" ${ui.strategy===v?'selected':''}>${l}</option>`).join('')}</select></label>
   <button class="amber" onclick="runLab()">Optimise portfolio</button></div>
-  <table><tr><th>Project</th><th>Area · Sector</th><th class="num">Cost</th><th class="num">Reach</th><th>Evidence / assumptions</th></tr>
-  ${CANDIDATES.map(p=>`<tr><td><button class="ev" onclick="showEvidence('${p.id}')">${p.id}</button> ${esc(p.name)}</td><td>${esc(areaById(p.areaId).name)} · ${esc(p.sector)}</td><td class="num">${inrCr(p.costCr)}</td><td class="num">${fmt(p.reach)} people</td><td class="small">${esc(p.note)} Cluster <button class="ev" onclick="showEvidence('${p.clusterId}')">${p.clusterId}</button></td></tr>`).join('')}</table></div>
-  ${res? `<div class="panel" style="margin-top:14px"><h3>Optimised portfolio — ${inrCr(ui.budget)} · ${esc(ui.strategy)}</h3>
-  ${res.note?`<div class="redbox">${esc(res.note)}</div>`:`<p><b>Selected:</b> ${res.chosen.map(p=>p.id).join(', ')||'—'} · <b>Total cost ${inrCr(res.costCr)}</b> · Unspent ${inrCr(res.unspent)} · People reached (sum of project reaches, overlaps not deduplicated) ${fmt(res.reach)}</p>
-  <table><tr><th>Project</th><th class="num">Cost</th><th class="num">Reach</th></tr>${res.chosen.map(p=>`<tr><td>${p.id} ${esc(p.name)}</td><td class="num">${inrCr(p.costCr)}</td><td class="num">${fmt(p.reach)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td class="num"><b>${inrCr(res.costCr)}</b></td><td class="num"><b>${fmt(res.reach)}</b></td></tr></table>
-  <p><button class="small teal" onclick="saveScenario('A')">Save as Scenario A</button> <button class="small teal" onclick="saveScenario('B')">Save as Scenario B</button>
-  <label>Why was a project excluded? <select id="exclSel">${CANDIDATES.filter(p=>!res.chosen.some(c=>c.id===p.id)).map(p=>`<option value="${p.id}">${p.id} ${esc(p.name)}</option>`).join('')}</select></label> <button class="small ghost" onclick="explainExcl()">Explain</button> <span id="exclOut" class="small"></span></p>`}
-  <h4>Stress-test costs — selection across three tested assumptions</h4>
-  <p class="small">Baseline ${res?res.chosen.map(p=>p.id).join(', '):'—'} · +10% ${st.runs.plus10.chosen.map(p=>p.id).join(', ')||'none'} · +20% ${st.runs.plus20.chosen.map(p=>p.id).join(', ')||'none'}</p>
+  <div class="stalebanner" id="staleBanner" style="display:${ui.labStale?'block':'none'}">This result is for the previous budget / strategy — press <b>Optimise portfolio</b> to recalculate.</div>
+  <details class="howto"><summary>How this was calculated</summary>
+  <p>Real 0/1 knapsack: all 2<sup>10</sup> = 1,024 combinations are enumerated; the combination with the highest total utility that fits the budget wins. Each project can be selected once. Deterministic tie-break: higher utility → lower cost → lexicographically smallest project-ID list.</p>
+  <p>Utility by strategy (one people-based metric for every project — <code>peopleReached</code>): <b>Population Reach</b> = people reached; <b>Vulnerability Reduction</b> = people reached × area vulnerability ÷ 100; <b>Economic Impact</b> = people reached × economic rating ÷ 100. Household-based projects convert with 4.2 people per household (see About the data).</p></details>
+  <div id="labResultBox"><h3>Optimised portfolio — ${inrCr(ui.budget)} · ${esc(ui.strategy)}</h3>${labResultHtml(res)}</div></div>
+  <div class="panel" style="margin-top:14px"><h3>Candidate investments</h3>
+  <table><tr><th>Project</th><th>Area · Sector</th><th class="num">Cost</th><th class="num">People reached</th><th>Evidence / assumptions</th></tr>
+  ${CANDIDATES.map(p=>`<tr><td><button class="ev" onclick="showEvidence('${p.id}')">${p.id}</button> ${esc(p.name)}</td><td>${esc(areaById(p.areaId).name)} · ${esc(p.sector)}</td><td class="num">${inrCr(p.costCr)}</td><td class="num">${fmt(peopleOf(p))} people${p.householdsServed?`<br><span class="muted small">${fmt(p.householdsServed)} households</span>`:''}</td><td class="small">${esc(p.note)} Cluster <button class="ev" onclick="showEvidence('${p.clusterId}')">${p.clusterId}</button></td></tr>`).join('')}</table>
+  <p class="muted small">Household projects show both fields: households gaining service and the people estimate (households × 4.2). The optimizer uses people only.</p></div>
+  ${res? `<div class="panel" style="margin-top:14px"><h4>Stress-test costs — selection across three tested assumptions</h4>
+  <p class="small">Baseline ${res.chosen.map(p=>p.id).join(', ')||'none'} · +10% ${st.runs.plus10.chosen.map(p=>p.id).join(', ')||'none'} · +20% ${st.runs.plus20.chosen.map(p=>p.id).join(', ')||'none'}</p>
   <p><b>Survive all three runs:</b> ${st.survive.join(', ')||'—'} · <b>Drop out under higher costs:</b> ${st.dropped.join(', ')||'—'}</p>
   <p class="muted small">${esc(st.note)}</p></div>`:''}
   ${A||B? `<div class="panel" style="margin-top:14px"><h3>Scenario comparison</h3>
@@ -261,9 +350,9 @@ function renderLab(){
   <tr><td>Reach</td><td>${A?fmt(A.reach):'—'}</td><td>${B?fmt(B.reach):'—'}</td></tr></table>
   ${A&&B?`<p><b>Kept:</b> ${A.chosen.filter(p=>B.chosen.some(q=>q.id===p.id)).map(p=>p.id).join(', ')||'—'} · <b>Added in B:</b> ${B.chosen.filter(p=>!A.chosen.some(q=>q.id===p.id)).map(p=>p.id).join(', ')||'—'} · <b>Removed in B:</b> ${A.chosen.filter(p=>!B.chosen.some(q=>q.id===p.id)).map(p=>p.id).join(', ')||'—'}</p>`:''}</div>`:''}`;
 }
-window.setBudget = b=>{ ui.budget=b; ui.labResult=optimise(b, ui.strategy); render(); };
-window.runLab = ()=>{ ui.budget = Number($('#budgetIn')?.value||ui.budget); ui.strategy=$('#stratSel')?.value||ui.strategy; ui.labResult=optimise(ui.budget, ui.strategy); render(); };
-window.saveScenario = k=>{ if(!ui.labResult){ alert('Run the optimiser first.'); return; } state.scenarios[k]={budget:ui.budget, strategy:ui.strategy, chosen:ui.labResult.chosen, costCr:ui.labResult.costCr, unspent:ui.labResult.unspent, reach:ui.labResult.reach, savedAt:new Date().toISOString()}; save(); render(); };
+window.setBudget = b=>{ ui.budget=b; ui.labStale=false; ui.labResult=optimise(b, ui.strategy); render(); };
+window.runLab = ()=>{ ui.budget = Number($('#budgetIn')?.value||ui.budget); ui.strategy=$('#stratSel')?.value||ui.strategy; ui.labStale=false; ui.labResult=optimise(ui.budget, ui.strategy); render(); };
+window.saveScenario = k=>{ if(!ui.labResult){ alert('Run the optimiser first.'); return; } state.scenarios[k]={budget:ui.budget, strategy:ui.strategy, chosen:ui.labResult.chosen, costCr:ui.labResult.costCr, unspent:ui.labResult.unspent, reach:ui.labResult.reach, savedAt:new Date().toISOString()}; state.lastSaved=k; save(); render(); };
 window.explainExcl = ()=>{ const id=$('#exclSel')?.value; if(id&&ui.labResult) $('#exclOut').textContent = explainExclusion(id, ui.budget, ui.strategy, ui.labResult); };
 // --- Review Log ---
 function traceFor(id){
@@ -313,13 +402,16 @@ function render(){
   const app=$('#app');
   app.innerHTML = ui.view==='overview'? renderOverview() : ui.view==='report'? renderReport() : ui.view==='lab'? renderLab() : renderReview();
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active', b.dataset.view===ui.view));
-  const ss=$('#sectorSel'); if(ss) ss.onchange=e=>{ ui.sector=e.target.value; render(); };
+  const ss=$('#sectorSel'); if(ss) ss.onchange=e=>{ ui.sector=e.target.value; ui.showJunnar=false; render(); };
   const ls=$('#layerSel'); if(ls) ls.onchange=e=>{ ui.layer=e.target.value; render(); };
   const rs=$('#rankSel'); if(rs) rs.onchange=e=>{ ui.rankMode=e.target.value; ui.showCompare=false; render(); };
   const ts=$('#traceSel'); if(ts) ts.onchange=e=>{ ui.traceFor=e.target.value; render(); };
+  const bi=$('#budgetIn'); if(bi) bi.oninput=()=>{ if(ui.labResult){ ui.labStale=true; const b=$('#staleBanner'); if(b) b.style.display='block'; } };
+  const st2=$('#stratSel'); if(st2) st2.onchange=()=>{ if(ui.labResult){ ui.labStale=true; const b=$('#staleBanner'); if(b) b.style.display='block'; } };
   const pi=$('#photoIn'); if(pi) pi.onchange=e=>{ const f=e.target.files[0]; ui.photoStatus = f? `Photo attached: ${f.name} — preserved as an attachment; status: stored locally, not analysed without Gemini.`:'Photo: none attached.'; const el=$('#photoStatus'); if(el) el.textContent=ui.photoStatus; };
 }
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{ ui.view=b.dataset.view; render(); });
 $('#aboutBtn').onclick=()=>$('#aboutDlg').showModal();
+$('#aboutDataBtn').onclick=()=>{ const d=document.querySelector('.demotools'); if(d) d.open=false; $('#dataDlg').showModal(); };
 $('#resetBtn').onclick=()=>{ if(confirm('Reset demo data? This clears all reports, decisions and scenarios added in this browser and restores the original seed (70 reports, 54 distinct incidents).')){ localStorage.removeItem(KEY); location.reload(); } };
 render();

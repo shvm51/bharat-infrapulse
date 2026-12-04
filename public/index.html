@@ -10,7 +10,10 @@
 <span class="badge">Pune district · Demo dataset</span><span class="badge local" id="modeBadge">Local interpretation mode</span>
 <div class="spacer"></div>
 <button class="ghost" style="color:#fff;border-color:#fff" id="aboutBtn">About</button>
-<button class="ghost" style="color:#fff;border-color:#fff" id="resetBtn">Reset demo data</button></header>
+<details class="demotools"><summary>Demo tools</summary><div class="demomenu">
+<button class="ghost small" id="aboutDataBtn">About the data</button>
+<button class="ghost small" id="resetBtn">Reset demo data</button>
+</div></details></header>
 <nav class="tabs" id="tabs">
 <button data-view="overview" class="active">District Overview</button>
 <button data-view="report">Citizen Report</button>
@@ -25,5 +28,13 @@
 <p class="muted">Priority formula (prototype assumptions): Priority = 0.30×Citizen Demand + 0.20×Population Affected + 0.15×Infrastructure Gap + 0.15×Vulnerability + 0.10×Economic Impact + 0.10×Urgency, inputs normalised 0–100. See “Why is this a priority?” for the full arithmetic.</p>
 <button onclick="document.getElementById('aboutDlg').close()">Close</button></dialog>
 <dialog id="evDlg"><div id="evBody"></div><p><button onclick="document.getElementById('evDlg').close()">Close</button></p></dialog>
+<dialog id="dataDlg"><h2>About the data</h2>
+<p><b>Demo dataset — illustrative, not real citizen data.</b> All figures are calculated from the reproducible synthetic seed in <code>public/seed.mjs</code>: 70 citizen reports, 54 distinct incidents, 8 demand clusters, 6 pilot talukas, 10 candidate investments, Dec 2025 – Nov 2026.</p>
+<p><b>Service units (demand and capacity share one basis per sector):</b> Healthcare — visits/month; Water — households with adequate daily supply; Transport — bus trips/day; Education — school seats.</p>
+<p><b>Household → people assumption:</b> where a project is measured in households gaining service, people reached = households × <b>4.2 people per household</b> (illustrative). Mulshi piped water: 6,400 households × 4.2 = 26,880 people; Baramati treatment: 4,600 × 4.2 = 19,320 people. Households and people are stored as separate fields and never mixed.</p>
+<p><b>Map:</b> schematic taluka shapes drawn for this demo — positions are approximate and the map is labelled schematic. No verified surveyed boundary file of suitable size was available to bundle (national sub-district files run to hundreds of MB), so no real boundary geometry is claimed. The map works fully offline.</p>
+<p><b>Priority formula (prototype assumptions):</b> 0.30×Citizen Demand + 0.20×Population Affected + 0.15×Infrastructure Gap + 0.15×Vulnerability + 0.10×Economic Impact + 0.10×Urgency, inputs normalised 0–100.</p>
+<p><b>Interpretation:</b> Gemini runs server-side only when a key is configured; otherwise the clearly labelled local interpretation mode is used. No contact details or exact home locations are collected or shown to planners.</p>
+<button onclick="document.getElementById('dataDlg').close()">Close</button></dialog>
 <script type="module" src="app.js"></script>
 </body></html>

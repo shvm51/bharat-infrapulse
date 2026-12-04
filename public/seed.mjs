@@ -64,25 +64,43 @@ export const INVENTORY = [
   { id:'INV-MV-HC-01', clusterId:'CL-MV-HC-01', label:'Maval health inventory', detail:'5,900 visits/month available against 8,600 needed.' },
 ];
 export const PROJECTS = [
-  { id:'PRJ-KH-01', clusterId:'CL-KH-HC-01', name:'Khed PHC expansion (planned)', status:'Planned', costCr:95, detail:'Adds 3,600 visits/month. Addresses only part of the 9,200 visits/month shortfall — residual gap 5,600 visits/month remains.' },
+  { id:'PRJ-KH-01', clusterId:'CL-KH-HC-01', name:'Khed PHC expansion (planned)', status:'Planned', costCr:95, interventionId:'INT-KH-PHC-01', detail:'Adds 3,600 visits/month. Addresses only part of the 9,200 visits/month shortfall — residual gap 5,600 visits/month remains. Same intervention as candidate P01 (INT-KH-PHC-01); capacity is counted once. Planned, not funded.' },
   { id:'PRJ-MV-01', clusterId:'CL-MV-TR-01', name:'Maval bus augmentation (planned)', status:'Planned', costCr:48, detail:'Adds 1,400 bus trips/day; residual gap 4,200 trips/day.' },
   { id:'PRJ-MU-01', clusterId:'CL-MU-WA-01', name:'Mulshi pipeline Phase 1 (planned)', status:'Planned', costCr:72, detail:'Adds supply for 2,800 households; residual gap 6,800 households.' },
   { id:'PRJ-HV-01', clusterId:'CL-HV-ED-01', name:'Haveli classroom block (planned)', status:'Planned', costCr:54, detail:'Adds 1,800 school seats; residual gap 4,000 seats.' },
   { id:'PRJ-JN-01', clusterId:'CL-JN-HC-01', name:'Junnar mobile clinic (planned)', status:'Planned', costCr:18, detail:'Adds 900 visits/month; residual gap 7,600 visits/month.' },
   { id:'PRJ-BA-01', clusterId:'CL-BA-WA-01', name:'Baramati treatment upgrade (planned)', status:'Planned', costCr:61, detail:'Adds supply for 2,100 households; residual gap 4,800 households.' },
 ];
+// Household → people conversion (illustrative assumption, applied ONLY where a
+// project is measured in households gaining service). 4.2 people per household.
+// The old P04 record claimed 52,000 people for 6,400 households — that implied
+// 8.1 people/household and could not be supported by the records, so it was
+// corrected to 6,400 × 4.2 = 26,880 people. Same correction for P06
+// (4,600 households → 19,320 people, was 31,900).
+export const HOUSEHOLD_SIZE = 4.2;
 // Candidate investments for the Investment Lab (0/1 knapsack).
+// peopleReached is the ONE metric the Population Reach strategy optimises.
+// householdsServed is stored separately (null where the project is not
+// measured in households) and is never added to peopleReached.
 export const CANDIDATES = [
-  { id:'P01', clusterId:'CL-KH-HC-01', name:'Khed PHC expansion', areaId:'KH', sector:'Healthcare', costCr:95, reach:42800, econ:68, note:'Adds 3,600 visits/month; residual gap 5,600 remains.' },
-  { id:'P02', clusterId:'CL-JN-HC-01', name:'Junnar new PHC', areaId:'JN', sector:'Healthcare', costCr:110, reach:35200, econ:62, note:'Adds 4,800 visits/month in the most vulnerable taluka.' },
-  { id:'P03', clusterId:'CL-MV-TR-01', name:'Maval bus corridor', areaId:'MV', sector:'Transport', costCr:85, reach:51400, econ:84, note:'Adds 2,600 bus trips/day, incl. evening service.' },
-  { id:'P04', clusterId:'CL-MU-WA-01', name:'Mulshi piped-water scheme', areaId:'MU', sector:'Water', costCr:120, reach:52000, econ:92, note:'Supply for 6,400 additional households; unlocks farm + tourism activity (reach counts households served, incl. neighbouring hamlets).' },
-  { id:'P05', clusterId:'CL-HV-ED-01', name:'Haveli school expansion', areaId:'HV', sector:'Education', costCr:65, reach:27400, econ:74, note:'Adds 3,200 school seats.' },
-  { id:'P06', clusterId:'CL-BA-WA-01', name:'Baramati water treatment', areaId:'BA', sector:'Water', costCr:75, reach:31900, econ:80, note:'Supply for 4,600 additional households; supports agro-processing.' },
-  { id:'P07', clusterId:'CL-KH-HC-01', name:'Khed mobile health vans (×2)', areaId:'KH', sector:'Healthcare', costCr:38, reach:18400, econ:55, note:'Adds 1,900 visits/month, village-doorstep.' },
-  { id:'P08', clusterId:'CL-JN-HC-01', name:'Junnar community health workers', areaId:'JN', sector:'Healthcare', costCr:48, reach:22100, econ:58, note:'Triage + referral; does not add facility visits.' },
-  { id:'P09', clusterId:'CL-MV-TR-01', name:'Maval feeder roads', areaId:'MV', sector:'Transport', costCr:92, reach:44800, econ:79, note:'All-weather access to bus stops and PHC.' },
-  { id:'P10', clusterId:'CL-MU-WA-01', name:'Mulshi school transport', areaId:'MU', sector:'Transport', costCr:42, reach:16800, econ:63, note:'Safe transport for 16,800 students in scattered villages.' },
+  { id:'P01', clusterId:'CL-KH-HC-01', name:'Khed PHC expansion', areaId:'KH', sector:'Healthcare', costCr:95, peopleReached:42800, householdsServed:null, reach:42800, econ:68, interventionId:'INT-KH-PHC-01', note:'Adds 3,600 visits/month; residual gap 5,600 remains.' },
+  { id:'P02', clusterId:'CL-JN-HC-01', name:'Junnar new PHC', areaId:'JN', sector:'Healthcare', costCr:110, peopleReached:35200, householdsServed:null, reach:35200, econ:62, note:'Adds 4,800 visits/month in the most vulnerable taluka.' },
+  { id:'P03', clusterId:'CL-MV-TR-01', name:'Maval bus corridor', areaId:'MV', sector:'Transport', costCr:85, peopleReached:51400, householdsServed:null, reach:51400, econ:84, note:'Adds 2,600 bus trips/day, incl. evening service.' },
+  { id:'P04', clusterId:'CL-MU-WA-01', name:'Mulshi piped-water scheme', areaId:'MU', sector:'Water', costCr:120, peopleReached:26880, householdsServed:6400, reach:26880, econ:92, note:'Supply for 6,400 households; 6,400 × 4.2 people/household = 26,880 people reached. Unlocks farm + tourism activity.' },
+  { id:'P05', clusterId:'CL-HV-ED-01', name:'Haveli school expansion', areaId:'HV', sector:'Education', costCr:65, peopleReached:27400, householdsServed:null, reach:27400, econ:74, note:'Adds 3,200 school seats.' },
+  { id:'P06', clusterId:'CL-BA-WA-01', name:'Baramati water treatment', areaId:'BA', sector:'Water', costCr:75, peopleReached:19320, householdsServed:4600, reach:19320, econ:80, note:'Supply for 4,600 households; 4,600 × 4.2 people/household = 19,320 people reached. Supports agro-processing.' },
+  { id:'P07', clusterId:'CL-KH-HC-01', name:'Khed mobile health vans (×2)', areaId:'KH', sector:'Healthcare', costCr:38, peopleReached:18400, householdsServed:null, reach:18400, econ:55, interventionId:'INT-KH-VAN-01', note:'Adds 1,900 visits/month, village-doorstep.' },
+  { id:'P08', clusterId:'CL-JN-HC-01', name:'Junnar community health workers', areaId:'JN', sector:'Healthcare', costCr:48, peopleReached:22100, householdsServed:null, reach:22100, econ:58, note:'Triage + referral; does not add facility visits.' },
+  { id:'P09', clusterId:'CL-MV-TR-01', name:'Maval feeder roads', areaId:'MV', sector:'Transport', costCr:92, peopleReached:44800, householdsServed:null, reach:44800, econ:79, note:'All-weather access to bus stops and PHC.' },
+  { id:'P10', clusterId:'CL-MU-WA-01', name:'Mulshi school transport', areaId:'MU', sector:'Transport', costCr:42, peopleReached:16800, householdsServed:null, reach:16800, econ:63, note:'Safe transport for 16,800 students in scattered villages.' },
+];
+// Interventions: one ID per real intervention, linking the planned-project
+// record and the candidate-investment record so capacity is counted once.
+export const INTERVENTIONS = [
+  { id:'INT-KH-PHC-01', name:'Khed PHC expansion', clusterId:'CL-KH-HC-01', plannedProjectId:'PRJ-KH-01', candidateId:'P01', capacityAdd:3600, capacityUnit:'visits/month', costCr:95,
+    funding:'Planned — NOT yet funded. It is a plan on paper, not a commitment. If the examiner selects it in the Investment Lab (P01) it consumes ₹95 crore of the simulated budget; in the manual what-if it is a scenario assumption, not a spend.' },
+  { id:'INT-KH-VAN-01', name:'Khed mobile health vans (×2)', clusterId:'CL-KH-HC-01', plannedProjectId:null, candidateId:'P07', capacityAdd:1900, capacityUnit:'visits/month', costCr:38,
+    funding:'Proposed — no planned-project record. If selected in the Investment Lab (P07) it consumes ₹38 crore of the simulated budget.' },
 ];
 // --- Reports: generated deterministically from incident definitions ---
 // Each incident: {cluster, nReports, firstMonth (0=Dec 2025), texts[] rotated}
